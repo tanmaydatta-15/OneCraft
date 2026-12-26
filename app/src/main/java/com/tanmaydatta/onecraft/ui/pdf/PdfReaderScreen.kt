@@ -55,6 +55,14 @@ fun PdfReaderScreen(
     onBack: () -> Unit,
     onDocumentSaved: (Uri, String) -> Unit,
 ) {
+    if (initialPdfAction == PdfStudioInitialAction.TRUST_STORE) {
+        TrustStoreInspectorScreen(
+            onBack = onBack,
+            eInkMode = defaultEInkMode,
+        )
+        return
+    }
+
     val context = LocalContext.current
     remember(context) {
         PdfCraftRuntime.init(context)

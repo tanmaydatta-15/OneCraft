@@ -324,6 +324,12 @@ fun PdfHubScreen(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "Rescan PDFs", tint = cs.onSurface)
                 }
+                IconButton(
+                    onClick = { onOpenPdfStudio(null, PdfStudioInitialAction.TRUST_STORE) },
+                    modifier = Modifier.testTag("pdf_hub_trust_store_btn"),
+                ) {
+                    Icon(Icons.Rounded.Shield, contentDescription = "Trust Store", tint = cs.onSurface)
+                }
                 Box {
                     Surface(
                         onClick = { showImportMenu = true },
@@ -382,6 +388,14 @@ fun PdfHubScreen(
                             onClick = {
                                 showImportMenu = false
                                 showToolsSheet = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Trust Store") },
+                            leadingIcon = { Icon(Icons.Rounded.Shield, null) },
+                            onClick = {
+                                showImportMenu = false
+                                onOpenPdfStudio(null, PdfStudioInitialAction.TRUST_STORE)
                             },
                         )
                         DropdownMenuItem(

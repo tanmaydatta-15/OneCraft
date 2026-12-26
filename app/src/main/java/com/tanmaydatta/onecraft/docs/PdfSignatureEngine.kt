@@ -102,9 +102,62 @@ data class TrustedCertEntry(
     val organization: String,
     val validFrom: String,
     val validUntil: String,
-    val source: String, // "USER_TRUSTED", "IMPORTED_CA", "OWN_DIGITAL_ID"
+    val source: String, // "USER_TRUSTED", "IMPORTED_CA", "OWN_DIGITAL_ID", "BUNDLED_CA"
     val addedAtMs: Long,
     val certFileName: String
+)
+
+enum class CertValidityStatus {
+    VALID_NOW,
+    EXPIRED,
+    NOT_YET_VALID
+}
+
+enum class TrustChainLinkStatus {
+    SELF_SIGNED_ROOT,
+    VERIFIED_PARENT,
+    MISSING_PARENT,
+    SIGNATURE_INVALID
+}
+
+enum class TrustChainStatus {
+    SELF_SIGNED_ROOT,
+    VERIFIED_TO_ROOT,
+    PARTIAL_MISSING_ISSUER,
+    BROKEN_SIGNATURE
+}
+
+data class TrustChainLink(
+    val subjectCn: String,
+    val issuerCn: String,
+    val sha256Short: String,
+    val source: String,
+    val validFrom: String,
+    val validUntil: String,
+    val signatureVerified: Boolean,
+    val linkStatus: TrustChainLinkStatus,
+    val detail: String
+)
+
+data class TrustStoreCertDetail(
+    val entry: TrustedCertEntry,
+    val folder: String,
+    val subjectDn: String,
+    val issuerDn: String,
+    val serialHex: String,
+    val signatureAlgorithm: String,
+    val keyAlgorithmSummary: String,
+    val isCa: Boolean,
+    val isSelfSigned: Boolean,
+    val notBeforeMs: Long,
+    val notAfterMs: Long,
+    val daysRemaining: Long,
+    val validityStatus: CertValidityStatus,
+    val sha256Fingerprint: String,
+    val sha1Fingerprint: String,
+    val chainLinks: List<TrustChainLink>,
+    val chainStatus: TrustChainStatus,
+    val chainSummary: String
 )
 
 data class StoredDigitalId(
@@ -361,6 +414,197 @@ object PdfSignatureEngine {
         val bundled = loadBundledAssetCertificates(context).map { it.first }
         return user + bundled.filter { b -> user.none { u -> u.sha256Fingerprint.equals(b.sha256Fingerprint, ignoreCase = true) } }
     }
+
+    suspend fun inspectTrustStore(
+        context: Context,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<TrustStoreCertDetail> = withContext(Dispatchers.IO) {
+        val user = loadTrustedCertificates(context)
+        val bundled = loadBundledAssetCertificates(context)
+        val merged = user + bundled.filter { (_, bc) ->
+            user.none { (_, uc) -> uc.encoded.contentEquals(bc.encoded) }
+        }
+        inspectTrustStoreCertificates(merged, nowMs)
+    }
+
+    /**
+     * Pure JVM-testable inspector that checks validity dates and cryptographically verifies
+     * each certificate's issuer chain against the loaded trust store anchors.
+     */
+    fun inspectTrustStoreCertificates(
+        entries: List<Pair<TrustedCertEntry, X509Certificate>>,
+        nowMs: Long = System.currentTimeMillis()
+    ): List<TrustStoreCertDetail> {
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val msPerDay = 24L * 60L * 60L * 1000L
+
+        return entries.map { (entry, cert) ->
+            val subjDn = cert.subjectX500Principal?.name.orEmpty()
+            val issDn = cert.issuerX500Principal?.name.orEmpty()
+            val nbMs = cert.notBefore.time
+            val naMs = cert.notAfter.time
+            val validityStatus = when {
+                nowMs < nbMs -> CertValidityStatus.NOT_YET_VALID
+                nowMs > naMs -> CertValidityStatus.EXPIRED
+                else -> CertValidityStatus.VALID_NOW
+            }
+            val daysRemaining = (naMs - nowMs) / msPerDay
+            val sha256 = fingerprintHex(cert.encoded, "SHA-256")
+            val sha1 = fingerprintHex(cert.encoded, "SHA-1")
+            val isSelfIssued = principalsMatch(cert, cert)
+            val keySummary = describePublicKey(cert)
+            val folder = when {
+                entry.source != "BUNDLED_CA" -> "user"
+                entry.certFileName.startsWith("trust_store/") -> {
+                    entry.certFileName.removePrefix("trust_store/").substringBefore("/")
+                }
+                else -> "bundled"
+            }
+
+            // Walk issuer chain up to 8 hops with real public-key signature verification
+            val links = mutableListOf<TrustChainLink>()
+            val visited = HashSet<String>()
+            var currentEntry = entry
+            var currentCert = cert
+            var chainStatus = TrustChainStatus.PARTIAL_MISSING_ISSUER
+
+            for (depth in 0 until 8) {
+                val curFp = fingerprintHex(currentCert.encoded, "SHA-256")
+                if (!visited.add(curFp)) break
+                val curSubjCn = extractDnField(currentCert.subjectX500Principal?.name.orEmpty(), "CN")
+                    .ifBlank { currentEntry.subjectCn }
+                val curIssCn = extractDnField(currentCert.issuerX500Principal?.name.orEmpty(), "CN")
+                    .ifBlank { currentEntry.issuerCn }
+                val shortFp = curFp.replace(":", "").take(12)
+                val validFrom = df.format(currentCert.notBefore)
+                val validUntil = df.format(currentCert.notAfter)
+
+                if (principalsMatch(currentCert, currentCert)) {
+                    val selfOk = verifySignatureBy(currentCert, currentCert)
+                    val status = if (selfOk) TrustChainLinkStatus.SELF_SIGNED_ROOT else TrustChainLinkStatus.SIGNATURE_INVALID
+                    links += TrustChainLink(
+                        subjectCn = curSubjCn,
+                        issuerCn = curIssCn,
+                        sha256Short = shortFp,
+                        source = currentEntry.source,
+                        validFrom = validFrom,
+                        validUntil = validUntil,
+                        signatureVerified = selfOk,
+                        linkStatus = status,
+                        detail = if (selfOk) "Self-signed root signature verified" else "Self-signed root signature check failed"
+                    )
+                    chainStatus = when {
+                        !selfOk -> TrustChainStatus.BROKEN_SIGNATURE
+                        depth == 0 -> TrustChainStatus.SELF_SIGNED_ROOT
+                        else -> TrustChainStatus.VERIFIED_TO_ROOT
+                    }
+                    break
+                }
+
+                // Look for matching issuer principal(s) in the loaded trust store
+                val issuerCandidates = entries.filter { (_, candidate) ->
+                    !candidate.encoded.contentEquals(currentCert.encoded) &&
+                        principalsMatch(currentCert, candidate)
+                }
+                if (issuerCandidates.isEmpty()) {
+                    links += TrustChainLink(
+                        subjectCn = curSubjCn,
+                        issuerCn = curIssCn,
+                        sha256Short = shortFp,
+                        source = currentEntry.source,
+                        validFrom = validFrom,
+                        validUntil = validUntil,
+                        signatureVerified = false,
+                        linkStatus = TrustChainLinkStatus.MISSING_PARENT,
+                        detail = "Issuer \"$curIssCn\" not found in local trust store"
+                    )
+                    chainStatus = TrustChainStatus.PARTIAL_MISSING_ISSUER
+                    break
+                }
+
+                val verifiedParent = issuerCandidates.firstOrNull { (_, candidate) ->
+                    verifySignatureBy(currentCert, candidate)
+                }
+                if (verifiedParent == null) {
+                    links += TrustChainLink(
+                        subjectCn = curSubjCn,
+                        issuerCn = curIssCn,
+                        sha256Short = shortFp,
+                        source = currentEntry.source,
+                        validFrom = validFrom,
+                        validUntil = validUntil,
+                        signatureVerified = false,
+                        linkStatus = TrustChainLinkStatus.SIGNATURE_INVALID,
+                        detail = "Matching issuer DN found, but signature verification failed"
+                    )
+                    chainStatus = TrustChainStatus.BROKEN_SIGNATURE
+                    break
+                }
+
+                val (parentEntry, parentCert) = verifiedParent
+                links += TrustChainLink(
+                    subjectCn = curSubjCn,
+                    issuerCn = curIssCn,
+                    sha256Short = shortFp,
+                    source = currentEntry.source,
+                    validFrom = validFrom,
+                    validUntil = validUntil,
+                    signatureVerified = true,
+                    linkStatus = TrustChainLinkStatus.VERIFIED_PARENT,
+                    detail = "Signature verified by ${parentEntry.subjectCn}"
+                )
+                currentEntry = parentEntry
+                currentCert = parentCert
+                if (depth == 7) {
+                    chainStatus = TrustChainStatus.PARTIAL_MISSING_ISSUER
+                }
+            }
+
+            val chainSummary = when (chainStatus) {
+                TrustChainStatus.SELF_SIGNED_ROOT -> "Self-signed root verified"
+                TrustChainStatus.VERIFIED_TO_ROOT -> "Verified chain (${links.size} certs)"
+                TrustChainStatus.PARTIAL_MISSING_ISSUER -> "Missing issuer in store"
+                TrustChainStatus.BROKEN_SIGNATURE -> "Invalid chain signature"
+            }
+
+            TrustStoreCertDetail(
+                entry = entry,
+                folder = folder,
+                subjectDn = subjDn,
+                issuerDn = issDn,
+                serialHex = cert.serialNumber?.toString(16)?.uppercase(Locale.US).orEmpty(),
+                signatureAlgorithm = cert.sigAlgName ?: "Unknown",
+                keyAlgorithmSummary = keySummary,
+                isCa = cert.basicConstraints >= 0,
+                isSelfSigned = isSelfIssued,
+                notBeforeMs = nbMs,
+                notAfterMs = naMs,
+                daysRemaining = daysRemaining,
+                validityStatus = validityStatus,
+                sha256Fingerprint = sha256,
+                sha1Fingerprint = sha1,
+                chainLinks = links,
+                chainStatus = chainStatus,
+                chainSummary = chainSummary
+            )
+        }.sortedWith(
+            compareBy<TrustStoreCertDetail>(
+                { if (it.entry.source == "BUNDLED_CA") 1 else 0 },
+                { it.folder },
+                { it.entry.subjectCn.lowercase(Locale.US) }
+            )
+        )
+    }
+
+    private fun describePublicKey(cert: X509Certificate): String = runCatching {
+        val pk = cert.publicKey
+        when (pk) {
+            is java.security.interfaces.RSAPublicKey -> "RSA ${pk.modulus.bitLength()}-bit"
+            is java.security.interfaces.ECPublicKey -> "EC ${pk.params.order.bitLength()}-bit"
+            is java.security.interfaces.DSAPublicKey -> "DSA ${pk.params.p.bitLength()}-bit"
+            else -> pk.algorithm ?: "Unknown"
+        }
+    }.getOrDefault("Unknown")
 
     fun trustCertificateBytes(
         context: Context,
