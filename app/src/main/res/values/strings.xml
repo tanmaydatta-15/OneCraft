@@ -3,7 +3,7 @@
     <string name="nav_home">Home</string>
     <string name="nav_docs">PDF</string>
     <string name="nav_pdf">PDF</string>
-    <string name="nav_browser">Browser</string>
+    <string name="nav_downloader">Downloader</string>
     <string name="nav_tools">Tools</string>
     <string name="nav_explore">Explore</string>
     <string name="nav_library">Library</string>

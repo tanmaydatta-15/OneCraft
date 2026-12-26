@@ -1,9 +1,8 @@
 /*
  * OneCraft — Dedicated Offline Tools Hub Tab
  * Copyright (C) 2025-2026 Tanmay Datta
- * Frosted glass grid of 1-tap working tools: Video Converter, Audio Extractor/Converter,
- * Image Converter & Compressor, Downloads Manager, Scan to PDF, 15-Band Equalizer,
- * Codec Radar, and Storage Analytics.
+ * Balanced Material 3 2x3 grid of core tools: Video Converter, Audio Extractor,
+ * Image Converter, Downloads, Scan to PDF (Google ML Kit Document Scanner), and 15-Band Equalizer.
  */
 package com.tanmaydatta.onecraft.ui.screens
 
@@ -16,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -27,14 +27,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -69,8 +67,6 @@ fun ToolsHubScreen(
     onOpenDownloadsManager: () -> Unit,
     onOpenScanToPdf: () -> Unit,
     onOpenEqualizer: () -> Unit,
-    onOpenCodecRadar: () -> Unit,
-    onOpenStorageAnalytics: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -104,7 +100,11 @@ fun ToolsHubScreen(
             ToolHubCard(
                 id = "downloads",
                 title = "Downloads",
-                subtitle = if (activeDownloadsCount > 0) "$activeDownloadsCount active job${if (activeDownloadsCount == 1) "" else "s"}" else "Manage saved media",
+                subtitle = if (activeDownloadsCount > 0) {
+                    "$activeDownloadsCount active job${if (activeDownloadsCount == 1) "" else "s"}"
+                } else {
+                    "Manage saved media"
+                },
                 icon = Icons.Rounded.Download,
                 testTag = "tool_card_downloads",
                 onClick = onOpenDownloadsManager,
@@ -112,7 +112,7 @@ fun ToolsHubScreen(
             ToolHubCard(
                 id = "scan_pdf",
                 title = "Scan to PDF",
-                subtitle = "Auto-crop & offline OCR",
+                subtitle = "Google default scanner · auto-crop & clean",
                 icon = Icons.Rounded.DocumentScanner,
                 testTag = "tool_card_scan_pdf",
                 onClick = onOpenScanToPdf,
@@ -124,22 +124,6 @@ fun ToolsHubScreen(
                 icon = Icons.Rounded.Equalizer,
                 testTag = "tool_card_equalizer",
                 onClick = onOpenEqualizer,
-            ),
-            ToolHubCard(
-                id = "codec_radar",
-                title = "Codec Radar",
-                subtitle = "Hardware & AV1/HEVC probe",
-                icon = Icons.Rounded.DeveloperBoard,
-                testTag = "tool_card_codec_radar",
-                onClick = onOpenCodecRadar,
-            ),
-            ToolHubCard(
-                id = "storage_analytics",
-                title = "Storage Analytics",
-                subtitle = "Disk usage & cache cleaner",
-                icon = Icons.Rounded.Storage,
-                testTag = "tool_card_storage_analytics",
-                onClick = onOpenStorageAnalytics,
             ),
         )
     }
@@ -153,7 +137,7 @@ fun ToolsHubScreen(
             start = 16.dp,
             end = 16.dp,
             top = 8.dp,
-            bottom = contentPadding.calculateBottomPadding() + 16.dp,
+            bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -174,7 +158,7 @@ fun ToolsHubScreen(
                         color = cs.onBackground,
                     )
                     Text(
-                        text = "100% offline media, PDF & audio utilities",
+                        text = "Media, scan & audio utilities",
                         style = MaterialTheme.typography.bodySmall,
                         color = cs.onSurfaceVariant,
                     )
@@ -199,10 +183,11 @@ fun ToolsHubScreen(
             Surface(
                 onClick = card.onClick,
                 shape = RoundedCornerShape(22.dp),
-                color = cs.surfaceContainerHigh.copy(alpha = 0.88f),
+                color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
                 border = BorderStroke(0.75.dp, cs.outlineVariant.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 148.dp)
                     .testTag(card.testTag),
             ) {
                 Column(
@@ -211,7 +196,7 @@ fun ToolsHubScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(cs.primary.copy(alpha = 0.13f)),
                         contentAlignment = Alignment.Center,

@@ -300,7 +300,6 @@ fun OneCraftTopActionSheet(
                     }
                 }
 
-                OneCraftTopSheetType.CODECS,
                 OneCraftTopSheetType.DOWNLOAD -> {
                     onDismiss()
                 }
@@ -1212,7 +1211,7 @@ fun QuickPreviewSheet(
                         when (previewKind) {
                             QuickPreviewKind.AUDIO -> onPlayExternalMedia(uri, displayName, false)
                             QuickPreviewKind.VIDEO -> onPlayExternalMedia(uri, displayName, true)
-                            QuickPreviewKind.IMAGE -> onOpenInCraftStudio(CraftStudioTool.SCAN_CRAFT, uri)
+                            QuickPreviewKind.IMAGE -> onOpenInCraftStudio(CraftStudioTool.PDF_CRAFT, uri)
                             QuickPreviewKind.PDF -> onOpenInCraftStudio(CraftStudioTool.PDF_CRAFT, uri)
                             QuickPreviewKind.TEXT_MARKDOWN -> onOpenInCraftStudio(CraftStudioTool.WORD_CRAFT, uri)
                             QuickPreviewKind.SPREADSHEET -> onOpenInCraftStudio(CraftStudioTool.GRID_CRAFT, uri)

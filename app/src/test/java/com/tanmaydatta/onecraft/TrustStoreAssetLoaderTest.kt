@@ -34,7 +34,7 @@ import java.util.Locale
 class TrustStoreAssetLoaderTest {
 
     @Test
-    fun loadBundledAssetCertificatesRecursivelyLoadsAll30Certs() {
+    fun loadBundledAssetCertificatesLoadsAll12ValidCerts() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val loaded = PdfSignatureEngine.loadBundledAssetCertificates(context)
         val byFolder = loaded.groupingBy { (entry, _) ->
@@ -46,21 +46,21 @@ class TrustStoreAssetLoaderTest {
             println("FOLDER_$folder=$count")
         }
 
-        assertEquals(30, loaded.size)
-        assertEquals(7, byFolder["cca"])
-        assertEquals(11, byFolder["emudhra"])
-        assertEquals(7, byFolder["ncode"])
-        assertEquals(2, byFolder["nic"])
-        assertEquals(3, byFolder["other_india_ca"])
+        assertEquals(12, loaded.size)
+        assertEquals(2, byFolder["cca"])
+        assertEquals(7, byFolder["emudhra"])
+        assertEquals(1, byFolder["ncode"])
+        assertEquals(2, byFolder["other_india_ca"])
         assertTrue(loaded.all { (e, _) -> e.source == "BUNDLED_CA" && e.sha256Fingerprint.isNotBlank() && e.subjectCn.isNotBlank() })
     }
 
     @Test
-    fun inspectTrustStoreLoadsAndVerifiesAll30BundledCerts() = runBlocking {
+    fun inspectTrustStoreHasZeroExpiredBundledCerts() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val inspected = PdfSignatureEngine.inspectTrustStore(context, System.currentTimeMillis())
 
-        assertEquals(30, inspected.size)
+        assertEquals(12, inspected.size)
+        assertTrue(inspected.all { it.validityStatus == CertValidityStatus.VALID_NOW })
         assertTrue(inspected.all { it.chainLinks.isNotEmpty() })
         assertTrue(inspected.all { it.keyAlgorithmSummary.isNotBlank() && it.keyAlgorithmSummary != "Unknown" })
         assertTrue(inspected.all { it.sha256Fingerprint.isNotBlank() && it.sha1Fingerprint.isNotBlank() })
@@ -75,7 +75,7 @@ class TrustStoreAssetLoaderTest {
     @Test
     fun inspectTrustStoreCertificatesVerifiesChainsAndValidityStatuses() {
         val bc = BouncyCastleProvider()
-        val kpg = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }
+        val kpg = KeyPairGenerator.getInstance("RSA", bc).apply { initialize(2048) }
         val now = System.currentTimeMillis()
         val dayMs = 24L * 60L * 60L * 1000L
         val notBefore = Date(now - 30L * dayMs)
@@ -107,7 +107,6 @@ class TrustStoreAssetLoaderTest {
         val results = PdfSignatureEngine.inspectTrustStoreCertificates(entries, nowMs = now)
         val byId = results.associateBy { it.entry.id }
 
-        // User/imported certs sorted before bundled
         assertTrue(results.indexOfFirst { it.entry.id == "orphan" } < results.indexOfFirst { it.entry.id == "root" })
 
         val root = byId.getValue("root")
@@ -135,7 +134,6 @@ class TrustStoreAssetLoaderTest {
         assertEquals(1, forged.chainLinks.size)
         assertEquals(TrustChainLinkStatus.SIGNATURE_INVALID, forged.chainLinks[0].linkStatus)
 
-        // Validity boundary checks
         val expiredResults = PdfSignatureEngine.inspectTrustStoreCertificates(entries, nowMs = now + 400L * dayMs)
         assertTrue(expiredResults.all { it.validityStatus == CertValidityStatus.EXPIRED })
 

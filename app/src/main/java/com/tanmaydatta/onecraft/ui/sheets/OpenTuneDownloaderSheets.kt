@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Collections
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
@@ -367,10 +368,10 @@ fun MediaDownloaderSheet(
                         .weight(1f)
                         .testTag("downloader_open_browser_btn")
                 ) {
-                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(17.dp))
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Web Browser",
+                        text = "Spotify DL",
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

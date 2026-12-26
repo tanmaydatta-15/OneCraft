@@ -58,6 +58,7 @@ class MediaDownloadManager(
         val wifiOnly: Boolean,
         val initialName: String,
         val onCompleted: ((String) -> Unit)?,
+        val onCompletedWithUri: ((String, String?) -> Unit)?,
         val onError: ((String) -> Unit)?
     )
 
@@ -112,6 +113,7 @@ class MediaDownloadManager(
         customCommandFlags: String? = null,
         autoImportToLibrary: Boolean = true,
         onCompleted: ((String) -> Unit)? = null,
+        onCompletedWithUri: ((String, String?) -> Unit)? = null,
         onError: ((String) -> Unit)? = null
     ): Result<DownloadTaskUi> {
         val trimmed = rawUrl.trim()
@@ -174,6 +176,7 @@ class MediaDownloadManager(
             wifiOnly = wifiOnly,
             initialName = initialName,
             onCompleted = onCompleted,
+            onCompletedWithUri = onCompletedWithUri,
             onError = onError
         )
         _downloads.update { listOf(pendingTask) + it }
@@ -282,6 +285,7 @@ class MediaDownloadManager(
                             }
                         }
                         spec.onCompleted?.invoke(finalTitle)
+                        spec.onCompletedWithUri?.invoke(finalTitle, outputUri)
                         workIdsByTaskId.remove(taskId)
                         specsByTaskId.remove(taskId)
                         observerJobs.remove(taskId)?.cancel()

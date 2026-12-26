@@ -4,8 +4,8 @@ import com.tanmaydatta.onecraft.docs.BatesStampConfig
 import com.tanmaydatta.onecraft.docs.DiffLineKind
 import com.tanmaydatta.onecraft.docs.OfflineQrMatrixEncoder
 import com.tanmaydatta.onecraft.docs.StirlingPdfEngine
-import com.tanmaydatta.onecraft.ui.screens.BrowserUrlHelper
-import com.tanmaydatta.onecraft.ui.sheets.BrowserDownloadFlagBuilder
+import com.tanmaydatta.onecraft.downloader.SpotifyDownloadItem
+import com.tanmaydatta.onecraft.downloader.UniversalLinkResolvers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,51 +14,33 @@ import org.junit.Test
 class StirlingAndBrowserDownloaderTest {
 
     @Test
-    fun browserDownloadFlagBuilder_buildsQualityOptionsWithThumbnailAndChannelMetadata() {
-        val options = BrowserDownloadFlagBuilder.buildQualityOptions(inspected = null)
-        assertEquals(4, options.size)
-        assertEquals(listOf("1080P", "720P", "480P", "M4A Audio"), options.map { it.badgeLabel })
+    fun spotifyLinkDetector_distinguishesSpotifyUrlsAndPlainQueries() {
+        assertTrue(UniversalLinkResolvers.isSpotifyUrl("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT"))
+        assertTrue(UniversalLinkResolvers.isSpotifyUrl("https://open.spotify.com/album/1DFixLWuPkv3KT3TnV35m3"))
+        assertTrue(UniversalLinkResolvers.isSpotifyUrl("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"))
+        assertTrue(UniversalLinkResolvers.isSpotifyUrl("spotify:track:4cOdK2wGLETKBW3PvgPWqT"))
+        assertFalse(UniversalLinkResolvers.isSpotifyUrl("blinding lights the weeknd"))
 
-        val videoOptions = options.filterNot { it.isAudioOnly }
-        assertEquals(3, videoOptions.size)
-        videoOptions.forEach { opt ->
-            assertTrue("Expected mp4 merge flag in ${opt.ytDlpFlags}", opt.ytDlpFlags.contains("--merge-output-format mp4"))
-            assertTrue(opt.ytDlpFlags.contains("--embed-thumbnail"))
-            assertTrue(opt.ytDlpFlags.contains("--convert-thumbnails jpg"))
-            assertTrue(opt.ytDlpFlags.contains("--embed-metadata"))
-            assertTrue(opt.ytDlpFlags.contains("--parse-metadata \"channel:%(meta_artist)s\""))
-        }
-
-        val audioOpt = options.first { it.isAudioOnly }
-        assertTrue(audioOpt.ytDlpFlags.contains("--extract-audio"))
-        assertTrue(audioOpt.ytDlpFlags.contains("--audio-format m4a"))
-        assertTrue(audioOpt.ytDlpFlags.contains("--embed-thumbnail"))
-        assertTrue(audioOpt.ytDlpFlags.contains("--parse-metadata \"channel:%(meta_artist)s\""))
+        assertTrue(UniversalLinkResolvers.isPlainSongSearchQuery("blinding lights"))
+        assertFalse(UniversalLinkResolvers.isPlainSongSearchQuery("https://open.spotify.com/track/abc"))
+        assertFalse(UniversalLinkResolvers.isPlainSongSearchQuery("spotify:track:abc"))
     }
 
     @Test
-    fun browserUrlHelper_normalizesAddressesAndDetectsMediaStreams() {
-        assertEquals("https://m.youtube.com", BrowserUrlHelper.normalizeAddressInput(""))
-        assertEquals("https://example.com/watch", BrowserUrlHelper.normalizeAddressInput("example.com/watch"))
-        assertEquals("https://vimeo.com/123456", BrowserUrlHelper.normalizeAddressInput("https://vimeo.com/123456"))
-        assertTrue(
-            BrowserUrlHelper.normalizeAddressInput("lofi hip hop")
-                .startsWith("https://www.google.com/search?q=")
+    fun spotifyDownloadItem_buildsCleanSearchQuery() {
+        val item = SpotifyDownloadItem(
+            id = "1",
+            title = "Midnight City",
+            artist = "M83",
         )
-        assertTrue(
-            BrowserUrlHelper.normalizeAddressInput("lofi hip hop", "DuckDuckGo")
-                .startsWith("https://duckduckgo.com/?q=")
-        )
-        assertTrue(
-            BrowserUrlHelper.normalizeAddressInput("lofi hip hop", "Brave")
-                .startsWith("https://search.brave.com/search?q=")
-        )
+        assertEquals("Midnight City M83", item.searchQuery)
 
-        assertTrue(BrowserUrlHelper.isDetectableMediaUrl("https://cdn.example.com/video/clip.mp4?token=abc"))
-        assertTrue(BrowserUrlHelper.isDetectableMediaUrl("https://stream.example.com/live/master.m3u8"))
-        assertTrue(BrowserUrlHelper.isDetectableMediaUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
-        assertTrue(BrowserUrlHelper.isDetectableMediaUrl("https://www.instagram.com/reel/Cx12345/"))
-        assertFalse(BrowserUrlHelper.isDetectableMediaUrl("https://example.com/about"))
+        val fallback = SpotifyDownloadItem(
+            id = "2",
+            title = "Unknown Single",
+            artist = "Spotify",
+        )
+        assertEquals("Unknown Single", fallback.searchQuery)
     }
 
     @Test

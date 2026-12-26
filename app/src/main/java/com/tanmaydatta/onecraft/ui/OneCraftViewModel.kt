@@ -109,7 +109,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class OneCraftTopSheetType {
-    CODECS,
     DOWNLOAD,
     HISTORY,
     DOWNLOADS_QUEUE
@@ -136,8 +135,7 @@ data class OneCraftAppUiState(
     val songInfoTrack: MediaTrack? = null,
     val tagEditorTrack: MediaTrack? = null,
     val tagEditorInitialMetadata: SongDetailedMetadata? = null,
-    val showDeviceInfoDialog: Boolean = false,
-    val showStorageAnalytics: Boolean = false,
+    val scanTriggerNonce: Int = 0,
     val isCheckingUpdates: Boolean = false,
     val updateCheckResultMessage: String? = null,
     val availableRelease: AppReleaseInfo? = null,
@@ -183,10 +181,6 @@ data class OneCraftAppUiState(
     val isAppLockUnlocked: Boolean = false,
     val posterDialogTrack: MediaTrack? = null,
     val hiddenWikiTrackIds: Set<String> = emptySet(),
-    val showBrowserDownloaderScreen: Boolean = false,
-    val browserDownloaderInitialUrl: String = "https://m.youtube.com",
-    val showDownloadWalkthroughDialog: Boolean = false,
-    val inlineDownloadSheetUrl: String? = null,
     val showHistoryScreen: Boolean = false,
     val showDownloadsScreen: Boolean = false
 )
@@ -781,42 +775,64 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun openBrowserDownloader(initialUrl: String = "https://m.youtube.com") {
-        val cleaned = initialUrl.trim().ifBlank { "https://m.youtube.com" }
-        _uiState.update {
-            it.copy(
-                downloadSheetUrl = null,
-                showBrowserDownloaderScreen = true,
-                browserDownloaderInitialUrl = cleaned
-            )
-        }
+    fun triggerDocumentScan() {
+        _uiState.update { it.copy(scanTriggerNonce = it.scanTriggerNonce + 1) }
     }
 
-    fun closeBrowserDownloader() {
-        _uiState.update { it.copy(showBrowserDownloaderScreen = false) }
-    }
-
-    fun markBrowserGuideSeen() {
-        viewModelScope.launch {
-            preferences.setBrowserDownloadGuideSeen(true)
-        }
-    }
-
-    fun openDownloadWalkthrough(show: Boolean) {
-        _uiState.update { it.copy(showDownloadWalkthroughDialog = show) }
-    }
-
-    fun openInlineDownloadSheet(rawUrl: String?) {
-        val cleaned = rawUrl?.trim().orEmpty()
-        if (rawUrl != null && cleaned.isBlank()) {
-            showStatus("Enter a video URL first")
-            return
-        }
-        _uiState.update {
-            it.copy(
-                downloadSheetUrl = if (rawUrl != null) null else it.downloadSheetUrl,
-                inlineDownloadSheetUrl = if (rawUrl != null) cleaned else null
-            )
+    fun startSpotifyDownload(
+        item: com.tanmaydatta.onecraft.downloader.SpotifyDownloadItem,
+        resolvedUrl: String,
+    ) {
+        val s = settings.value
+        val displayTitle = listOf(item.title, item.artist)
+            .filter { it.isNotBlank() && !it.equals("Spotify", ignoreCase = true) }
+            .joinToString(" - ")
+            .ifBlank { item.title }
+        val result = downloadManager.enqueueDownload(
+            rawUrl = resolvedUrl,
+            customTitle = displayTitle,
+            preset = DownloadFormatPreset.AUDIO_MP3_STANDARD,
+            maxVideoHeightPx = s.downloadVideoResolution.heightPx,
+            wifiOnly = s.wifiOnlyDownloads,
+            restrictFilenames = s.restrictFilenames,
+            splitSubfolders = s.splitSubfolders,
+            filenameTemplate = s.filenameTemplate,
+            preferredVideoFormat = s.preferredVideoFormat,
+            preferredCodec = s.preferredDownloadCodec,
+            videoContainer = VideoContainerOption.MP4,
+            audioFormat = AudioFormatPref.MP3,
+            mp3Bitrate = Mp3BitrateOption.KBPS_320,
+            embedMetadata = true,
+            embedSubtitles = false,
+            saveThumbnail = true,
+            customCommandFlags = null,
+            autoImportToLibrary = true,
+            onCompletedWithUri = { title, outputUri ->
+                viewModelScope.launch {
+                    if (!outputUri.isNullOrBlank()) {
+                        com.tanmaydatta.onecraft.downloader.SpotifyTrackResolver.autoTagDownloadedTrack(
+                            context = getApplication(),
+                            item = item,
+                            outputUriString = outputUri,
+                        )
+                        rescanMediaStore()
+                    }
+                    showStatus("Saved MP3: $title")
+                }
+            },
+            onError = { msg ->
+                com.tanmaydatta.onecraft.OneCraftApplication.appendErrorLog(
+                    getApplication(),
+                    "SpotifyDownloader",
+                    "Download error for $resolvedUrl: $msg"
+                )
+                viewModelScope.launch { showStatus(msg) }
+            }
+        )
+        result.onSuccess {
+            showStatus("Downloading MP3: ${item.title}")
+        }.onFailure { err ->
+            showStatus(err.message ?: "Failed to start MP3 download")
         }
     }
 
@@ -868,7 +884,7 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 if (hasActiveTrack.value) setPlayerExpanded(true)
             }
             OneCraftWidgetActions.TOOL_DOWNLOAD -> openDownloadSheet("")
-            OneCraftWidgetActions.TOOL_SCAN -> openCraftStudio(CraftStudioTool.SCAN_CRAFT)
+            OneCraftWidgetActions.TOOL_SCAN -> triggerDocumentScan()
             OneCraftWidgetActions.TOOL_PDF -> openCraftStudio(CraftStudioTool.PDF_CRAFT)
             OneCraftWidgetActions.TOOL_NOTE -> openCraftStudio(CraftStudioTool.NOTE_CRAFT)
         }
@@ -1174,15 +1190,6 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 else "Tags saved to OneCraft library"
             )
         }
-    }
-
-    fun openDeviceInfo(show: Boolean) {
-        _uiState.update { it.copy(showDeviceInfoDialog = show) }
-    }
-
-    fun openStorageAnalytics(show: Boolean) {
-        if (show) refreshCacheSizes()
-        _uiState.update { it.copy(showStorageAnalytics = show) }
     }
 
     fun openAutoUpdate(show: Boolean) {
@@ -3069,7 +3076,6 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
 
     fun openTopSheet(type: OneCraftTopSheetType?) {
         when (type) {
-            OneCraftTopSheetType.CODECS -> _uiState.update { it.copy(showDeviceInfoDialog = true, activeTopSheet = null) }
             OneCraftTopSheetType.DOWNLOAD -> _uiState.update { it.copy(downloadSheetUrl = "", activeTopSheet = null) }
             OneCraftTopSheetType.HISTORY -> _uiState.update { it.copy(showHistoryScreen = true, activeTopSheet = null) }
             OneCraftTopSheetType.DOWNLOADS_QUEUE -> _uiState.update { it.copy(showDownloadsScreen = true, activeTopSheet = null) }

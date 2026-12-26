@@ -476,7 +476,7 @@ fun HomeScreen(
                                         Text("Scan local media")
                                     }
                                     androidx.compose.material3.OutlinedButton(onClick = onOpenBrowser) {
-                                        Text("Open Browser")
+                                        Text("Open Downloader")
                                     }
                                 }
                             }

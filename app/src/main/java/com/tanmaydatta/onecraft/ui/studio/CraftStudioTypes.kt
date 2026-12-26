@@ -25,7 +25,6 @@ enum class CraftStudioTool(
     WORD_CRAFT("WordCraft Docs", "Offline DOCX & Markdown Writer • PDF Export", "studio_word"),
     GRID_CRAFT("GridCraft Sheets", "XLSX & CSV Spreadsheet • Formulas & Charts", "studio_grid"),
     DECK_CRAFT("DeckCraft Slides", "PPTX Viewer, Slide Builder & Presenter Mode", "studio_deck"),
-    SCAN_CRAFT("ScanCraft Scanner", "ML Kit Document Scanner, ID Card & OCR", "studio_scan"),
     NOTE_CRAFT("NoteCraft OneNote", "Notebooks, Ink Canvas, Voice Memos & Math Solver", "studio_note")
 }
 

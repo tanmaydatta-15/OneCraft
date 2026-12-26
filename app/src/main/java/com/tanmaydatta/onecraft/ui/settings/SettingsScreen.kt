@@ -170,8 +170,6 @@ fun SettingsScreen(
     onOpenDownloadsManager: () -> Unit = {},
     appLockEnabled: Boolean = false,
     onToggleAppLock: (Boolean) -> Unit = {},
-    onOpenCodecRadar: () -> Unit = {},
-    onOpenStorageAnalytics: () -> Unit = {},
     onOpenAutoUpdate: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
 ) {
@@ -190,8 +188,6 @@ fun SettingsScreen(
         onOpenDownloadsManager = onOpenDownloadsManager,
         appLockEnabled = appLockEnabled,
         onToggleAppLock = onToggleAppLock,
-        onOpenCodecRadar = onOpenCodecRadar,
-        onOpenStorageAnalytics = onOpenStorageAnalytics,
         onOpenAutoUpdate = onOpenAutoUpdate,
         onOpenAbout = onOpenAbout,
     )
@@ -426,8 +422,6 @@ private fun settingsSections(
     onOpenDownloadsManager: () -> Unit,
     appLockEnabled: Boolean,
     onToggleAppLock: (Boolean) -> Unit,
-    onOpenCodecRadar: () -> Unit,
-    onOpenStorageAnalytics: () -> Unit,
     onOpenAutoUpdate: () -> Unit,
     onOpenAbout: () -> Unit,
 ): List<Section> {
@@ -866,9 +860,6 @@ private fun settingsSections(
                 },
                 Entry("Prefer USB DAC", "external dac usb audio") {
                     ToggleRow("Prefer USB DAC", pb.preferUsbDac, { v -> AppSettings.updatePlayback { it.copy(preferUsbDac = v) } }, summary = "Send audio to a USB DAC whenever one is plugged in", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Usb), beta = true)
-                },
-                Entry("Codec Radar", "codec diagnostics hardware decoder av1 opus flac") {
-                    NavRow("Codec Radar", onOpenCodecRadar, summary = "Inspect hardware audio and video codecs", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Info))
                 },
             ),
         ),
@@ -1657,8 +1648,8 @@ private fun settingsSections(
                 Entry("PDF Studio", "pdf scan ocr merge split stirling pdfcraft") {
                     NavRow("PDF Studio", onOpenDocs, summary = "PdfCraft, Stirling PDF Tools, OCR & Scan to PDF", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Folder))
                 },
-                Entry("Browser & Search Engine", "browser web search engine address bar tabs youtube") {
-                    NavRow("Browser & Search Engine", onOpenBrowser, summary = "In-app Chrome-style browser and media detector", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Public))
+                Entry("Spotify Downloader", "spotify downloader search mp3 music link") {
+                    NavRow("Spotify Downloader", onOpenBrowser, summary = "Search songs or paste a Spotify link to preview and save MP3", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download))
                 },
             ),
         ),
@@ -1820,9 +1811,6 @@ private fun settingsSections(
                             message = "Downloaded updates deleted."
                         }
                     }, summary = if (updateBytes > 0) com.tanmaydatta.onecraft.i18n.Tr.f("Using {0}", Formatter.formatShortFileSize(context, updateBytes)) else "None kept", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DeleteSweep))
-                },
-                Entry("Storage analytics", "storage cache size cleanup analytics") {
-                    NavRow("Storage analytics", onOpenStorageAnalytics, summary = "Check disk usage, caches and media breakdown", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Storage))
                 },
                 Entry("App Lock", "app lock biometric fingerprint pin security privacy") {
                     ToggleRow("App Lock", appLockEnabled, onToggleAppLock, summary = "Protect your library and studio with biometric or PIN", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Lock))

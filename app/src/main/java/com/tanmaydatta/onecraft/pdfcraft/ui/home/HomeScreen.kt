@@ -100,16 +100,21 @@ data class FileRow(
 
 /** The app outside the viewer: the current tab's screen over the bottom bar. */
 @Composable
-fun HomeRoot(vm: AppViewModel, onBrowse: () -> Unit) {
+fun HomeRoot(
+    vm: AppViewModel,
+    onBrowse: () -> Unit,
+    onExitToOneCraft: (() -> Unit)? = null,
+    onDocumentSaved: ((android.net.Uri, String) -> Unit)? = null,
+) {
     val c = pdfColors
     // Home and its tabs sit on the reference's home background: white, or black in dark mode
     Column(Modifier.fillMaxSize().background(c.home)) {
         Box(Modifier.weight(1f)) {
             when (vm.homeTab) {
-                HomeTab.Home -> HomeTabScreen(vm, onBrowse)
-                HomeTab.Files -> FilesTab(vm, onBrowse)
-                HomeTab.Tools -> ToolsTab(vm)
-                HomeTab.Search -> SearchTab(vm)
+                HomeTab.Home -> HomeTabScreen(vm, onBrowse, onExitToOneCraft)
+                HomeTab.Files -> FilesTab(vm, onBrowse, onExitToOneCraft)
+                HomeTab.Tools -> ToolsTab(vm, onExitToOneCraft, onDocumentSaved)
+                HomeTab.Search -> SearchTab(vm, onExitToOneCraft)
             }
         }
         BottomNav(vm.homeTab) { vm.homeTab = it }
@@ -148,7 +153,11 @@ private fun BottomNav(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
 
 /** Home: the app's name and Settings, a welcome, the tools carousel, then Recent, Starred and On device. */
 @Composable
-private fun HomeTabScreen(vm: AppViewModel, onBrowse: () -> Unit) {
+private fun HomeTabScreen(
+    vm: AppViewModel,
+    onBrowse: () -> Unit,
+    onExitToOneCraft: (() -> Unit)? = null,
+) {
     val c = pdfColors
     var tab by remember { mutableStateOf(0) }
     var fabMenu by remember { mutableStateOf(false) }
@@ -171,10 +180,17 @@ private fun HomeTabScreen(vm: AppViewModel, onBrowse: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeTopPadding()) {
             if (vm.selectedFiles.isNotEmpty()) SelectionBar(vm, recent = tab == 0, onDelete = { confirmDeleteSelected = true }) else
-            Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(start = if (onExitToOneCraft != null) 4.dp else 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onExitToOneCraft != null) {
+                    BarIcon(LucideIcons.ArrowLeft, "Back to OneCraft", onExitToOneCraft)
+                    Spacer(Modifier.width(8.dp))
+                }
                 Image(painterResource(R.drawable.ic_onecraft_logo), null, modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)))
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.pdfcraft_app_name), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.pdfcraft_app_name), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 Box(
                     Modifier.size(40.dp).clip(CircleShape).background(c.surfaceRaised).clickable { vm.settingsOpen = true }.semantics { contentDescription = settingsLabel },
                     contentAlignment = Alignment.Center,

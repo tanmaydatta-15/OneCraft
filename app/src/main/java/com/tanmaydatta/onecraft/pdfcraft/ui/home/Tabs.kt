@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -79,7 +80,11 @@ import com.tanmaydatta.onecraft.pdfcraft.ui.viewer.ToolHues
 
 /** Files: the places files come from; On this device lists every PDF on the phone by folder. */
 @Composable
-fun FilesTab(vm: AppViewModel, onBrowse: () -> Unit) {
+fun FilesTab(
+    vm: AppViewModel,
+    onBrowse: () -> Unit,
+    onExitToOneCraft: (() -> Unit)? = null,
+) {
     val c = pdfColors
     if (vm.filesShowLocal) {
         OnThisDevice(vm)
@@ -87,8 +92,15 @@ fun FilesTab(vm: AppViewModel, onBrowse: () -> Unit) {
     }
     Column(Modifier.fillMaxSize().safeTopPadding()) {
         // a large title, as the expanded bar of the reference shows it
-        Box(Modifier.fillMaxWidth().height(128.dp), contentAlignment = Alignment.BottomStart) {
-            Text(stringResource(R.string.home_tab_files), color = c.label, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, bottom = 40.dp))
+        Row(
+            Modifier.fillMaxWidth().height(96.dp).padding(start = if (onExitToOneCraft != null) 4.dp else 16.dp, end = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (onExitToOneCraft != null) {
+                BarIcon(LucideIcons.ArrowLeft, "Back to OneCraft", onExitToOneCraft)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.home_tab_files), color = c.label, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
         }
         LocationRow(LucideIcons.Smartphone, stringResource(R.string.home_on_this_device)) { vm.filesShowLocal = true }
         LocationRow(LucideIcons.Image, stringResource(R.string.home_photos)) { vm.pickPhotosToPdf() }
@@ -167,13 +179,23 @@ private val CategoryOrder = mapOf(
     "Convert" to listOf("Export PDF", "Compress PDF"),
 )
 
-/** Tools: every tool, by category (All, Read, Create, Edit, Convert), as outlined cards. */
+/** Tools: every PdfCraft + Stirling-PDF tool, by category, as outlined cards. */
 @Composable
-fun ToolsTab(vm: AppViewModel) {
+fun ToolsTab(
+    vm: AppViewModel,
+    onExitToOneCraft: (() -> Unit)? = null,
+    onDocumentSaved: ((android.net.Uri, String) -> Unit)? = null,
+) {
     val c = pdfColors
+    val launchStirling = rememberStirlingToolsController(vm, onDocumentSaved)
     val categories = listOf(
-        "All" to R.string.home_category_all, "Read" to R.string.home_category_read, "Create" to R.string.home_category_create,
-        "Edit" to R.string.home_category_edit, "Convert" to R.string.home_category_convert,
+        "All" to stringResource(R.string.home_category_all),
+        "Read" to stringResource(R.string.home_category_read),
+        "Create" to stringResource(R.string.home_category_create),
+        "Edit" to stringResource(R.string.home_category_edit),
+        "Convert" to stringResource(R.string.home_category_convert),
+        "Security" to "Security",
+        "OCR" to "OCR",
     )
     var cat by remember { mutableStateOf("All") }
     val tools = remember {
@@ -189,16 +211,32 @@ fun ToolsTab(vm: AppViewModel) {
             HubTool(LucideIcons.FilePenLine, "Edit PDF", R.string.common_tool_edit_pdf, R.string.home_about_edit, ToolHues.edit, setOf("Edit")) { vm.toolForFile(FileTool.Edit) },
             HubTool(LucideIcons.FileArchive, "Compress PDF", R.string.common_tool_compress, R.string.home_about_compress, ToolHues.compress, setOf("Convert")) { vm.toolForFile(FileTool.Compress) },
             HubTool(LucideIcons.FileOutput, "Export PDF", R.string.common_tool_export, R.string.home_about_export, ToolHues.export, setOf("Convert")) { vm.toolForFile(FileTool.Export) },
-            HubTool(LucideIcons.FileLock2, "Set password", R.string.common_tool_set_password, R.string.home_about_protect, ToolHues.protect, setOf("Edit")) { vm.toolForFile(FileTool.Protect) },
+            HubTool(LucideIcons.FileLock2, "Set password", R.string.common_tool_set_password, R.string.home_about_protect, ToolHues.protect, setOf("Edit", "Security")) { vm.toolForFile(FileTool.Protect) },
         )
     }
+    val filteredCore = remember(tools, cat) {
+        tools.filter { cat == "All" || cat in it.categories }
+            .sortedBy { t -> CategoryOrder[cat]?.indexOf(t.name)?.takeIf { it >= 0 } ?: Int.MAX_VALUE }
+    }
+    val filteredStirling = remember(cat) {
+        StirlingToolItem.entries.filter { cat == "All" || cat in it.categories }
+    }
     Column(Modifier.fillMaxSize().safeTopPadding()) {
-        Text(stringResource(R.string.home_tab_tools), color = c.label, fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(start = if (onExitToOneCraft != null) 4.dp else 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onExitToOneCraft != null) {
+                BarIcon(LucideIcons.ArrowLeft, "Back to OneCraft", onExitToOneCraft)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(stringResource(R.string.home_tab_tools), color = c.label, fontSize = 27.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold)
+        }
         // text tabs with a 2 dp underline under the chosen one
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             for ((k, label) in categories) {
                 Column(Modifier.clickable(role = Role.Tab) { cat = k }.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
-                    Text(stringResource(label), color = if (k == cat) c.label else c.textTertiary, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = if (k == cat) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(label, color = if (k == cat) c.label else c.textTertiary, fontSize = 17.sp, lineHeight = 25.sp, fontWeight = if (k == cat) FontWeight.SemiBold else FontWeight.Normal)
                     Spacer(Modifier.height(14.dp))
                     Box(Modifier.fillMaxWidth().height(2.dp).background(if (k == cat) c.label else Color.Transparent))
                 }
@@ -209,7 +247,7 @@ fun ToolsTab(vm: AppViewModel) {
             GridCells.Adaptive(140.dp), modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            items(tools.filter { cat == "All" || cat in it.categories }.sortedBy { t -> CategoryOrder[cat]?.indexOf(t.name)?.takeIf { it >= 0 } ?: Int.MAX_VALUE }) { t ->
+            items(filteredCore, key = { "core_${it.name}" }) { t ->
                 val name = stringResource(t.label)
                 Column(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)
@@ -223,14 +261,51 @@ fun ToolsTab(vm: AppViewModel) {
                     Text(stringResource(t.about), color = c.label, fontSize = 15.sp, lineHeight = 21.sp)
                 }
             }
-            item { Spacer(Modifier.height(8.dp)) }
+            if (filteredStirling.isNotEmpty()) {
+                item(key = "stirling_header", span = { GridItemSpan(maxLineSpan) }) {
+                    Column(Modifier.padding(top = 8.dp, bottom = 2.dp)) {
+                        Text(
+                            text = "Stirling-PDF",
+                            color = c.label,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${filteredStirling.size} offline tools",
+                            color = c.textSecondary,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+                items(filteredStirling, key = { "stirling_${it.id}" }) { t ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.surface)
+                            .border(1.dp, c.divider, RoundedCornerShape(12.dp)).clickable { launchStirling(t) }.padding(16.dp)
+                            .semantics { contentDescription = t.title },
+                    ) {
+                        Box(
+                            Modifier.size(64.dp).clip(RoundedCornerShape(5.dp)).background(tint(StirlingToolAccent, c.dark)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(t.icon, null, tint = StirlingToolAccent, modifier = Modifier.size(32.dp))
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(t.title, color = c.label, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold)
+                        Text(t.about, color = c.textSecondary, fontSize = 13.sp, lineHeight = 18.sp)
+                    }
+                }
+            }
+            item(span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(16.dp)) }
         }
     }
 }
 
 /** Search: file names on the phone and in Recent, with the reference's sort choices. */
 @Composable
-fun SearchTab(vm: AppViewModel) {
+fun SearchTab(
+    vm: AppViewModel,
+    onExitToOneCraft: (() -> Unit)? = null,
+) {
     val c = pdfColors
     var query by remember { mutableStateOf("") }
     var sort by remember { mutableStateOf(0) }
@@ -240,18 +315,27 @@ fun SearchTab(vm: AppViewModel) {
     // the orders results can be sorted in, by [sort]
     val sorts = listOf(R.string.home_sort_relevant, R.string.home_sort_name_az, R.string.home_sort_name_za, R.string.home_sort_oldest, R.string.home_sort_newest)
     Column(Modifier.fillMaxSize().safeTopPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(CircleShape).background(c.surfaceRaised).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(LucideIcons.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.addRecentSearch(query) }),
-                textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
-                modifier = Modifier.weight(1f).semantics { contentDescription = searchHint },
-                decorationBox = { inner -> Box { if (query.isEmpty()) Text(searchHint, color = c.textSecondary, fontSize = 16.sp); inner() } },
-            )
-            if (query.isNotEmpty()) BarIcon(LucideIcons.X, stringResource(R.string.common_clear), { query = "" }, size = 32.dp)
+        Row(
+            Modifier.fillMaxWidth().padding(start = if (onExitToOneCraft != null) 4.dp else 12.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onExitToOneCraft != null) {
+                BarIcon(LucideIcons.ArrowLeft, "Back to OneCraft", onExitToOneCraft)
+                Spacer(Modifier.width(8.dp))
+            }
+            Row(Modifier.weight(1f).clip(CircleShape).background(c.surfaceRaised).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(LucideIcons.Search, null, tint = c.textSecondary, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                BasicTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.addRecentSearch(query) }),
+                    textStyle = TextStyle(fontFamily = Inter, fontSize = 16.sp, color = c.text), cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.weight(1f).semantics { contentDescription = searchHint },
+                    decorationBox = { inner -> Box { if (query.isEmpty()) Text(searchHint, color = c.textSecondary, fontSize = 16.sp); inner() } },
+                )
+                if (query.isNotEmpty()) BarIcon(LucideIcons.X, stringResource(R.string.common_clear), { query = "" }, size = 32.dp)
+            }
         }
         if (query.isBlank()) {
             val recent = vm.recentSearches

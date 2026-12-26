@@ -70,7 +70,13 @@ import com.tanmaydatta.onecraft.pdfcraft.ui.viewer.ViewerScreen
 
 /** Home or the viewer, and everything that can come over them: tools, settings, dialogs, snackbars. */
 @Composable
-fun AppRoot(vm: AppViewModel, onBrowse: () -> Unit, onPickSignatureImage: () -> Unit) {
+fun AppRoot(
+    vm: AppViewModel,
+    onBrowse: () -> Unit,
+    onPickSignatureImage: () -> Unit,
+    onExitToOneCraft: (() -> Unit)? = null,
+    onDocumentSaved: ((android.net.Uri, String) -> Unit)? = null,
+) {
     val c = pdfColors
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm) {
@@ -113,7 +119,7 @@ fun AppRoot(vm: AppViewModel, onBrowse: () -> Unit, onPickSignatureImage: () -> 
             when {
                 fullWidthViewer -> Unit
                 doc != null -> ViewerScreen(vm, doc)
-                else -> HomeRoot(vm, onBrowse)
+                else -> HomeRoot(vm, onBrowse, onExitToOneCraft, onDocumentSaved)
             }
             // here rather than in the file's row: a sheet inside a scrolling list has no height to fill
             if (doc == null) vm.fileSheet?.let { (r, recent) -> com.tanmaydatta.onecraft.pdfcraft.ui.home.FileSheet(vm, r, recent) { vm.fileSheet = null } }

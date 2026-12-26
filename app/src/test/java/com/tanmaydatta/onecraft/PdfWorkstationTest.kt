@@ -190,7 +190,7 @@ class PdfWorkstationTest {
     }
 
     @Test
-    fun bundledTrustStoreAllThirtyCertsParseCleanly() {
+    fun bundledTrustStoreAllTwelveValidCertsParseCleanly() {
         val candidates = listOf(
             java.io.File("src/main/assets/trust_store"),
             java.io.File("app/src/main/assets/trust_store")
@@ -198,14 +198,14 @@ class PdfWorkstationTest {
         val root = candidates.firstOrNull { it.isDirectory }
             ?: error("trust_store directory not found from ${java.io.File(".").absolutePath}")
         val files = root.walkTopDown().filter { it.isFile }.toList()
-        assertEquals(30, files.size)
+        assertEquals(12, files.size)
         var parsedCount = 0
         files.forEach { f ->
             val certs = PdfSignatureEngine.parseX509Certificates(f.readBytes())
             assertTrue("Failed to parse bundled cert: ${f.name}", certs.isNotEmpty())
             parsedCount += certs.size
         }
-        assertTrue(parsedCount >= 30)
+        assertTrue(parsedCount >= 12)
     }
 
     @Test
