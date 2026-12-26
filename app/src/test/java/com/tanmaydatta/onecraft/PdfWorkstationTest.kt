@@ -188,4 +188,54 @@ class PdfWorkstationTest {
         assertTrue(rtf.contains("\\{braces\\}"))
         assertTrue(rtf.contains("\\\\slash"))
     }
+
+    @Test
+    fun bundledTrustStoreAllThirtyCertsParseCleanly() {
+        val candidates = listOf(
+            java.io.File("src/main/assets/trust_store"),
+            java.io.File("app/src/main/assets/trust_store")
+        )
+        val root = candidates.firstOrNull { it.isDirectory }
+            ?: error("trust_store directory not found from ${java.io.File(".").absolutePath}")
+        val files = root.walkTopDown().filter { it.isFile }.toList()
+        assertEquals(30, files.size)
+        var parsedCount = 0
+        files.forEach { f ->
+            val certs = PdfSignatureEngine.parseX509Certificates(f.readBytes())
+            assertTrue("Failed to parse bundled cert: ${f.name}", certs.isNotEmpty())
+            parsedCount += certs.size
+        }
+        assertTrue(parsedCount >= 30)
+    }
+
+    @Test
+    fun signatureRectAndBundledTrustSourceLabelsWork() {
+        val pwd = "pw"
+        val p12 = PdfSignatureEngine.generateSelfSignedPkcs12Bytes("Gov Signer", "India PKI", "", pwd, 2)
+        val (cert, key) = PdfSignatureEngine.loadKeyAndCertFromPkcs12(p12, pwd)
+        val signedPdf = PdfSignatureEngine.signPdfBytesIncrementally(
+            pdfBytes = createMinimalPdfBytes(1),
+            cert = cert,
+            privateKey = key,
+            appearanceBitmap = null,
+            signerName = "Gov Signer",
+            normX = 0.50f,
+            normY = 0.75f,
+            normW = 0.35f,
+            normH = 0.12f
+        )
+        val res = PdfSignatureEngine.inspectPdfSignatureBytes(
+            pdfBytes = signedPdf,
+            trustedEntries = listOf(trustedEntryFor(cert, source = "BUNDLED_CA")),
+            systemAnchors = emptyList()
+        )
+        assertEquals(PdfSignatureTrustStatus.VALID, res.overallStatus)
+        val sig = res.signatures.first()
+        assertEquals("Gov Signer", sig.signerCn)
+        assertTrue(sig.trustSource?.contains("Bundled India CA") == true)
+        assertEquals(0, sig.pageIndex)
+        val rect = sig.rectNorm
+        assertTrue("Expected non-null normalized signature rect", rect != null && rect.size == 4)
+        assertTrue(rect!![2] > rect[0] && rect[3] > rect[1])
+    }
 }

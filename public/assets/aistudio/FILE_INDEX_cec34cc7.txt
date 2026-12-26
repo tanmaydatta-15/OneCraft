@@ -1,0 +1,166 @@
+FILE_INDEX.txt - pdfcraft_ui_and_trust_store.zip
+====================================================================
+Generated: 2026-12-26
+PdfCraft-Android repo: https://github.com/bearcraft-studios/pdfcraft-android
+  (artcraft-android/pdfcraft-android redirects here via HTTP 301)
+Branch: main
+Note: Original repository folder paths are preserved.
+Note: ui/ToolScreens.kt resides at .../ui/ToolScreens.kt in the repo
+      (not .../ui/viewer/ToolScreens.kt).
+Note: Public certificates only (.cer/.crt). Zero private keys included.
+Note: CCAIndia2022SPL.cer had a stray blank line removed before
+      -----END CERTIFICATE----- so OpenSSL 3.x parses it cleanly.
+Note: No tests.rs or test fixture files are included.
+
+TOTAL FILES (excluding FILE_INDEX.txt): 53
+
+INCLUDED FILES:
+--------------------------------------------------------------------
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/DigitalIds.kt (4474 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/DigitalIds.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/Engine.kt (4822 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/Engine.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/LocalFiles.kt (10311 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/engine/LocalFiles.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/AppRoot.kt (15282 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/AppRoot.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Components.kt (24989 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Components.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Icons.kt (1459 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Icons.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Motion.kt (1026 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Motion.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Theme.kt (9636 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/Theme.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/ToolScreens.kt (50838 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/ToolScreens.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/home/HomeScreen.kt (31009 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/home/HomeScreen.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/home/Tabs.kt (30169 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/home/Tabs.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/DigitalSign.kt (32490 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/DigitalSign.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/FillSign.kt (20557 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/FillSign.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/PageCanvas.kt (16668 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/PageCanvas.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/PagesScreen.kt (19910 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/PagesScreen.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/Tools.kt (31527 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/Tools.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerBars.kt (26252 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerBars.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerController.kt (3969 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerController.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerOverlays.kt (25320 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerOverlays.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerScreen.kt (37378 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerScreen.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerSheets.kt (33820 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerSheets.kt
+apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerState.kt (14474 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/java/io/github/artcraftandroid/pdfcraft/ui/viewer/ViewerState.kt
+apps/pdfcraft-android/android/app/src/main/res/values/strings.xml (75404 bytes)
+  Source: https://raw.githubusercontent.com/bearcraft-studios/pdfcraft-android/main/apps/pdfcraft-android/android/app/src/main/res/values/strings.xml
+trust_store/cca/CCAIndia2014.cer (1076 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/CCAIndia2014.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2014 | notBefore=Mar  5 10:10:49 2014 GMT | notAfter=Mar  5 10:10:49 2024 GMT |
+trust_store/cca/CCAIndia2015.cer (1088 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/CCAIndia2015.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2015 SPL | notBefore=Jan 29 11:36:43 2015 GMT | notAfter=Jan 29 11:36:43 2025 GMT |
+trust_store/cca/CCAIndia2022.cer (1896 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/CCAIndia2022.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2022 | notBefore=Feb  2 12:04:37 2022 GMT | notAfter=Feb  2 12:04:37 2042 GMT |
+trust_store/cca/CCAIndia2022SPL.cer (1874 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/CCAIndia2022SPL.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2022 SPL | notBefore=Sep 20 09:18:19 2022 GMT | notAfter=Sep 20 09:18:19 2042 GMT |
+trust_store/cca/cca_india.cer (797 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/cca%20india.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India | notBefore=Jul  5 07:02:48 2002 GMT | notAfter=Jul  4 07:02:48 2009 GMT |
+trust_store/cca/cca_india_2007.cer (807 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/cca%20india%202007.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2007 | notBefore=Jun 13 07:02:48 2007 GMT | notAfter=Jul  4 07:02:48 2015 GMT |
+trust_store/cca/cca_india_2011.cer (1077 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/cca%20india%202011.cer
+  Cert:   subject=C = IN, O = India PKI, CN = CCA India 2011 | notBefore=Mar 11 06:48:52 2011 GMT | notAfter=Mar 11 06:48:52 2016 GMT |
+trust_store/emudhra/e-Mudhra_CA_2011.cer (1119 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/e-Mudhra%20CA%202011.cer
+  Cert:   subject=C = IN, O = eMudhra Consumer Services Ltd., OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = Bangalore, houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA 2011 | notBefore=Mar 11 07:54:15 2011 GMT | notAfter=Mar 11 06:30:00 2016 GMT |
+trust_store/emudhra/e-Mudhra_CA_2022.cer (2082 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/e-Mudhra%20CA%202022.cer
+  Cert:   subject=C = IN, O = eMudhra Limited, OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = Bengaluru, houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA 2022 | notBefore=Feb 16 11:18:07 2022 GMT | notAfter=Feb 16 11:18:07 2032 GMT |
+trust_store/emudhra/e-Mudhra_CA_SPL_2015-2.cer (1669 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/e-Mudhra%20CA%20SPL%202015-2.cer
+  Cert:   subject=C = IN, O = eMudhra Limited, OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = "Outer Ring Road, Bangalore", houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA SPL 2015-2 | notBefore=May  2 11:56:19 2016 GMT | notAfter=Jan 29 06:30:00 2025 GMT |
+trust_store/emudhra/e-Mudhra_CA_SPL_2022.cer (2148 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/e-Mudhra%20CA%20SPL%202022.cer
+  Cert:   subject=C = IN, O = eMudhra Limited, OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = "Outer Ring Road, Bangalore", houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA SPL 2022 | notBefore=Nov 11 12:36:25 2022 GMT | notAfter=Nov 11 12:36:25 2032 GMT |
+trust_store/emudhra/eMudhra_CA_2014.cer (1492 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/eMudhra%20%20CA%202014.cer
+  Cert:   subject=C = IN, O = eMudhra Consumer Services Ltd., OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = Bangalore, houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA 2014 | notBefore=Mar  5 10:52:57 2014 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/emudhra/eMudhra_SPL_2015.cer (1736 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/emudhraspl2015.cer
+  Cert:   subject=C = IN, O = eMudhra Limited, OU = Certifying Authority, postalCode = 560103, ST = Karnataka, street = "Outer Ring Road, Bangalore", houseIdentifier = "3rd Floor,Sai Arcade", CN = e-Mudhra CA SPL 2015 | notBefore=Oct  9 09:51:17 2015 GMT | notAfter=Jan 29 06:30:00 2025 GMT |
+trust_store/emudhra/emSignClass2CAG1.crt (1131 bytes)
+  Source: https://raw.githubusercontent.com/CashlessConsumer/india-pki-watch/main/emsign-repository/2026-11-02-full-corpus/certs/emSignClass2CAG1.crt
+  Cert:   subject=C = IN, OU = emSign PKI, O = eMudhra Technologies Limited, CN = emSign Class 2 CA - G1 | notBefore=Feb 18 18:30:00 2018 GMT | notAfter=Feb 18 18:30:00 2033 GMT |
+trust_store/emudhra/emSignClass3CAG1.crt (1132 bytes)
+  Source: https://raw.githubusercontent.com/CashlessConsumer/india-pki-watch/main/emsign-repository/2026-11-02-full-corpus/certs/emSignClass3CAG1.crt
+  Cert:   subject=C = IN, OU = emSign PKI, O = eMudhra Technologies Limited, CN = emSign Class 3 CA - G1 | notBefore=Feb 18 18:30:00 2018 GMT | notAfter=Feb 18 18:30:00 2033 GMT |
+trust_store/emudhra/emSignECCRootCAG3.crt (594 bytes)
+  Source: https://raw.githubusercontent.com/CashlessConsumer/india-pki-watch/main/emsign-repository/2026-11-02-full-corpus/certs/emSignECCRootCAG3.crt
+  Cert:   subject=C = IN, OU = emSign PKI, O = eMudhra Technologies Limited, CN = emSign ECC Root CA - G3 | notBefore=Feb 18 18:30:00 2018 GMT | notAfter=Feb 18 18:30:00 2043 GMT |
+trust_store/emudhra/emSignRootCAC1.crt (887 bytes)
+  Source: https://raw.githubusercontent.com/CashlessConsumer/india-pki-watch/main/emsign-repository/2026-11-02-full-corpus/certs/emSignRootCAC1.crt
+  Cert:   subject=C = US, OU = emSign PKI, O = eMudhra Inc, CN = emSign Root CA - C1 | notBefore=Feb 18 18:30:00 2018 GMT | notAfter=Feb 18 18:30:00 2043 GMT |
+trust_store/emudhra/emSignRootCAG1.crt (920 bytes)
+  Source: https://raw.githubusercontent.com/CashlessConsumer/india-pki-watch/main/emsign-repository/2026-11-02-full-corpus/certs/emSignRootCAG1.crt
+  Cert:   subject=C = IN, OU = emSign PKI, O = eMudhra Technologies Limited, CN = emSign Root CA - G1 | notBefore=Feb 18 18:30:00 2018 GMT | notAfter=Feb 18 18:30:00 2043 GMT |
+trust_store/ncode/nCode_CA_2014.cer (1564 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20%20CA%202014.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers and Chemicals Limited, OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = "301, GNFC Infotower", CN = (n)Code Solutions CA 2014 | notBefore=Mar  5 10:40:08 2014 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/ncode/nCode_Solutions_CA_2011-1.cer (1164 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20Solutions%20CA%202011-1.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers Company Ltd., OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = "301, GNFC Infotower", CN = (n)Code Solutions CA 2011-1 | notBefore=Apr  6 11:20:09 2011 GMT | notAfter=Mar 11 06:30:00 2016 GMT |
+trust_store/ncode/nCode_Solutions_CA_2011.cer (1162 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20Solutions%20CA%202011.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers Company Ltd., OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = "301, GNFC Infotower", CN = (n)Code Solutions CA 2011 | notBefore=Mar 11 08:06:55 2011 GMT | notAfter=Mar 11 06:30:00 2016 GMT |
+trust_store/ncode/nCode_Solutions_CA_2014-1.cer (1677 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20Solutions%20CA%202014-1.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers and Chemicals Limited, OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = 403 GNFC Infotower, CN = (n)Code Solutions CA 2014-1 | notBefore=May 12 10:27:19 2016 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/ncode/nCode_Solutions_CA_2016.cer (1681 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20Solutions%20CA%202016.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers and Chemicals Limited, OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = 403 GNFC Infotower, CN = (n)Code Solutions CA 2016 | notBefore=Feb 18 09:49:50 2016 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/ncode/nCode_Solutions_CA_2022.cer (2152 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/nCode%20Solutions%20CA%202022.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers and Chemicals Limited, OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = Bodakdev SG Road Ahmedabad, houseIdentifier = 304 GNFC Infotower, CN = (n)Code Solutions CA 2022 | notBefore=Mar 16 12:09:35 2022 GMT | notAfter=Mar 16 12:09:35 2032 GMT |
+trust_store/ncode/nCode_Solutions_CA_SPL_2015.cer (1798 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/(n)Code%20Solutions%20CA%20SPL%202015.cer
+  Cert:   subject=C = IN, O = Gujarat Narmada Valley Fertilizers and Chemicals Limited, OU = Certifying Authority, postalCode = 380054, ST = Gujarat, street = "Bodakdev, S G Road, Ahmedabad", houseIdentifier = 403 GNFC Infotower, CN = (n)Code Solutions CA SPL 2015 | notBefore=Mar 21 07:08:52 2016 GMT | notAfter=Jan 29 06:30:00 2025 GMT |
+trust_store/nic/NIC_CA_2011.cer (1119 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/NIC%20CA%202011.cer
+  Cert:   subject=C = IN, O = National Informatics Centre, OU = Certifying Authority, postalCode = 110003, ST = Delhi, street = "Lodhi Road, New Delhi", houseIdentifier = "A-Block, CGO Complex", CN = NIC CA 2011 | notBefore=Mar 11 08:15:11 2011 GMT | notAfter=Mar 11 06:30:00 2016 GMT |
+trust_store/nic/NIC_CA_2014.cer (1492 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/NIC%20CA%202014.cer
+  Cert:   subject=C = IN, O = National Informatics Centre, OU = Certifying Authority, postalCode = 110003, ST = Delhi, street = "Lodhi Road, New Delhi", houseIdentifier = "A-Block, CGO Complex", CN = NIC CA 2014 | notBefore=Mar  5 11:15:24 2014 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/other_india_ca/CDAC_CA_2022.cer (2070 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/CDAC%20CA.cer
+  Cert:   subject=C = IN, O = C-DAC, OU = Certifying Authority, postalCode = 411007, ST = Maharashtra, street = "Pune University Campus,Pune", houseIdentifier = "1st floor,Khosla", CN = C-DAC CA 2022 | notBefore=Jun 28 07:13:22 2022 GMT | notAfter=Jun 28 07:13:22 2032 GMT |
+trust_store/other_india_ca/NSDL_e-Gov_CA_2014-3.cer (1814 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/NSDL%20e-Gov%20CA%202014-3.cer
+  Cert:   subject=C = IN, O = NSDL e-Governance Infrastructure Limited, OU = Certifying Authority, postalCode = 400013, ST = Maharashtra, street = "Senapati Bapat Marg,Lower Parel West,Mumbai", houseIdentifier = "1st Floor,Times Tower,Kamala Mills Compound", CN = NSDL e-Gov CA 2014-3 | notBefore=Sep  4 09:46:29 2020 GMT | notAfter=Mar  5 06:30:00 2024 GMT |
+trust_store/other_india_ca/Protean_eGov_CA_2022.cer (2178 bytes)
+  Source: https://cca.gov.in/cca/sites/default/files/files/Protean%20eGov%20CA.cer
+  Cert:   subject=C = IN, O = Protean eGov Technologies Limited, OU = Certifying Authority, postalCode = 400013, ST = Maharashtra, street = "Senapati Bapat Marg,Lower Parel West,Mumbai", houseIdentifier = "1st Floor,Times Tower,Kamala Mills Compound", CN = Protean eGov CA 2022 | notBefore=Jun 28 07:23:27 2022 GMT | notAfter=Jun 28 07:23:27 2032 GMT |
+
+FILES THAT COULD NOT BE RETRIEVED / LIMITATIONS:
+--------------------------------------------------------------------
+- None of the 23 requested PdfCraft-Android source files were missing.
+- Downstream individual/org Sub-CA certificates hosted directly on
+  ncodesolutions.com (HTTP 503), nicca.nic.in (unreachable), and
+  eMudhra's web portal (no public direct cert index) could not be
+  fetched directly from those portals; official CCA-issued CA
+  certificates (nCode, NIC, e-Mudhra, C-DAC, Protean/NSDL) were
+  retrieved directly from https://cca.gov.in instead.
+- emSign root/class CA certs in trust_store/emudhra/ were mirrored
+  from CashlessConsumer/india-pki-watch (emsign-repository corpus).

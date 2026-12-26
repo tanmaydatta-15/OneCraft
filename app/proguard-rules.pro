@@ -73,6 +73,7 @@
 -dontwarn com.sun.jna.**
 -keep class com.tanmaydatta.onecraft.docs.PdfSignatureEngine { *; }
 -keep class com.tanmaydatta.onecraft.docs.ReadAloudService { *; }
+-keep class com.tanmaydatta.onecraft.pdfcraft.core.** { *; }
 -keep class org.bouncycastle.cms.** { *; }
 -keep class org.bouncycastle.cert.** { *; }
 -keep class org.bouncycastle.asn1.** { *; }

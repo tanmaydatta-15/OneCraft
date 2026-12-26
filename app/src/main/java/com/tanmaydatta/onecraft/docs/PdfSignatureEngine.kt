@@ -149,7 +149,9 @@ data class PdfSignatureDetail(
     val sha1Fingerprint: String,
     val byteRangeSummary: String,
     val certDerBytes: ByteArray?,
-    val chainCertSummaries: List<String>
+    val chainCertSummaries: List<String>,
+    val pageIndex: Int = 0,
+    val rectNorm: FloatArray? = null // [left, top, right, bottom] normalized 0..1
 )
 
 data class PdfSignatureInspectionResult(
@@ -181,9 +183,13 @@ data class PdfSignRequest(
 object PdfSignatureEngine {
 
     private const val TRUST_DIR_NAME = "pdfcraft/trusted"
+    private const val BUNDLED_TRUST_ASSET_DIR = "trust_store"
     private const val TRUST_META_FILE = "trust_meta.json"
     private const val DIGITAL_IDS_DIR_NAME = "pdfcraft/digital_ids"
     private const val DIGITAL_IDS_META_FILE = "ids_meta.json"
+
+    @Volatile
+    private var cachedBundledCerts: List<Pair<TrustedCertEntry, X509Certificate>>? = null
 
     init {
         ensureBouncyCastle()
@@ -299,6 +305,63 @@ object PdfSignatureEngine {
         }
     }
 
+    /**
+     * Recursively loads all bundled public CA certificates (.cer / .crt / .pem)
+     * from assets/trust_store/ without modifying or fabricating any trust anchor.
+     */
+    fun loadBundledAssetCertificates(context: Context): List<Pair<TrustedCertEntry, X509Certificate>> {
+        cachedBundledCerts?.let { return it }
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val loaded = mutableListOf<Pair<TrustedCertEntry, X509Certificate>>()
+        val assetManager = context.assets
+
+        fun walk(path: String) {
+            val children = runCatching { assetManager.list(path) }.getOrNull() ?: return
+            for (name in children.sorted()) {
+                val full = if (path.isEmpty()) name else "$path/$name"
+                val sub = runCatching { assetManager.list(full) }.getOrNull()
+                if (sub != null && sub.isNotEmpty()) {
+                    walk(full)
+                } else {
+                    val lower = name.lowercase(Locale.US)
+                    if (lower.endsWith(".cer") || lower.endsWith(".crt") || lower.endsWith(".pem")) {
+                        val bytes = runCatching {
+                            assetManager.open(full).use { it.readBytes() }
+                        }.getOrNull() ?: continue
+                        parseX509Certificates(bytes).forEachIndexed { idx, x509 ->
+                            val fp = fingerprintHex(x509.encoded, "SHA-256")
+                            val subjDn = x509.subjectX500Principal?.name.orEmpty()
+                            val issDn = x509.issuerX500Principal?.name.orEmpty()
+                            val entry = TrustedCertEntry(
+                                id = "bundled_${fp.replace(":", "").take(16).lowercase(Locale.US)}_$idx",
+                                sha256Fingerprint = fp,
+                                subjectCn = extractDnField(subjDn, "CN").ifBlank { name },
+                                issuerCn = extractDnField(issDn, "CN").ifBlank { subjDn.take(40) },
+                                organization = extractDnField(subjDn, "O"),
+                                validFrom = df.format(x509.notBefore),
+                                validUntil = df.format(x509.notAfter),
+                                source = "BUNDLED_CA",
+                                addedAtMs = 0L,
+                                certFileName = full
+                            )
+                            loaded += entry to x509
+                        }
+                    }
+                }
+            }
+        }
+
+        walk(BUNDLED_TRUST_ASSET_DIR)
+        cachedBundledCerts = loaded
+        return loaded
+    }
+
+    fun listAllTrustEntries(context: Context): List<TrustedCertEntry> {
+        val user = listTrustedEntries(context)
+        val bundled = loadBundledAssetCertificates(context).map { it.first }
+        return user + bundled.filter { b -> user.none { u -> u.sha256Fingerprint.equals(b.sha256Fingerprint, ignoreCase = true) } }
+    }
+
     fun trustCertificateBytes(
         context: Context,
         certDerOrPemBytes: ByteArray,
@@ -354,7 +417,7 @@ object PdfSignatureEngine {
         saveTrustedEntries(context, existing.filterNot { it.id == id })
     }
 
-    private fun parseX509Certificates(raw: ByteArray): List<X509Certificate> {
+    fun parseX509Certificates(raw: ByteArray): List<X509Certificate> {
         val cf = CertificateFactory.getInstance("X.509")
         val text = raw.toString(Charsets.US_ASCII)
         if (text.contains("BEGIN CERTIFICATE")) {
@@ -368,8 +431,21 @@ object PdfSignatureEngine {
             }.toList()
             if (parsed.isNotEmpty()) return parsed
         }
-        return runCatching {
+        // Try standard binary DER first
+        val derParsed = runCatching {
             cf.generateCertificates(ByteArrayInputStream(raw)).mapNotNull { it as? X509Certificate }
+        }.getOrDefault(emptyList())
+        if (derParsed.isNotEmpty()) return derParsed
+
+        // Fallback: headerless Base64-encoded DER (common on cca.gov.in .cer files)
+        return runCatching {
+            val cleaned = text.replace(Regex("\\s+"), "")
+            if (cleaned.startsWith("MII") || cleaned.startsWith("MIF")) {
+                val der = Base64.getDecoder().decode(cleaned)
+                cf.generateCertificates(ByteArrayInputStream(der)).mapNotNull { it as? X509Certificate }
+            } else {
+                emptyList()
+            }
         }.getOrDefault(emptyList())
     }
 
@@ -391,40 +467,43 @@ object PdfSignatureEngine {
         trustedEntries: List<Pair<TrustedCertEntry, X509Certificate>>,
         systemAnchors: List<X509Certificate> = emptyList()
     ): String? {
+        fun labelFor(entry: TrustedCertEntry, withColon: Boolean): String {
+            val sep = if (withColon) ": " else " ("
+            val end = if (withColon) "" else ")"
+            return when (entry.source) {
+                "OWN_DIGITAL_ID" -> "Local Digital ID$sep${entry.subjectCn}$end"
+                "IMPORTED_CA" -> "Imported CA$sep${entry.subjectCn}$end"
+                "BUNDLED_CA" -> "Bundled India CA$sep${entry.subjectCn}$end"
+                else -> "Local Trust Store$sep${entry.subjectCn}$end"
+            }
+        }
+
         val leafFp = fingerprintHex(leaf.encoded, "SHA-256")
         trustedEntries.firstOrNull { (entry, cert) ->
             entry.sha256Fingerprint.equals(leafFp, ignoreCase = true) || cert.encoded.contentEquals(leaf.encoded)
         }?.let { (entry, _) ->
-            return when (entry.source) {
-                "OWN_DIGITAL_ID" -> "Local Digital ID (${entry.subjectCn})"
-                "IMPORTED_CA" -> "Imported CA (${entry.subjectCn})"
-                else -> "Local Trust Store (${entry.subjectCn})"
-            }
+            return labelFor(entry, withColon = false)
         }
 
-        // Walk issuer links inside embedded CMS cert chain up to a local trusted CA or system anchor.
+        // Walk issuer links inside embedded CMS cert chain up to a local/bundled trusted CA or system anchor.
         val visited = HashSet<String>()
         var current: X509Certificate = leaf
         for (depth in 0 until 8) {
             val curFp = fingerprintHex(current.encoded, "SHA-256")
             if (!visited.add(curFp)) break
 
-            // Direct match with trusted CA entry
+            // Direct match or cryptographic signature match against trusted CA entry
             trustedEntries.firstOrNull { (_, anchor) ->
                 anchor.encoded.contentEquals(current.encoded) ||
-                    (current.issuerX500Principal == anchor.subjectX500Principal && verifySignatureBy(current, anchor))
+                    (principalsMatch(current, anchor) && verifySignatureBy(current, anchor))
             }?.let { (entry, _) ->
-                return when (entry.source) {
-                    "IMPORTED_CA" -> "Trusted CA: ${entry.subjectCn}"
-                    "OWN_DIGITAL_ID" -> "Local Digital ID: ${entry.subjectCn}"
-                    else -> "Local Trust Store: ${entry.subjectCn}"
-                }
+                return labelFor(entry, withColon = true)
             }
 
             // Direct match with Android system CA anchor
             systemAnchors.firstOrNull { anchor ->
                 anchor.encoded.contentEquals(current.encoded) ||
-                    (current.issuerX500Principal == anchor.subjectX500Principal && verifySignatureBy(current, anchor))
+                    (principalsMatch(current, anchor) && verifySignatureBy(current, anchor))
             }?.let { anchor ->
                 val cn = extractDnField(anchor.subjectX500Principal?.name.orEmpty(), "CN").ifBlank { "System CA" }
                 return "System Trust Store: $cn"
@@ -433,12 +512,19 @@ object PdfSignatureEngine {
             // Step to intermediate issuer in CMS chain
             val nextIssuer = chain.firstOrNull { candidate ->
                 !candidate.encoded.contentEquals(current.encoded) &&
-                    candidate.subjectX500Principal == current.issuerX500Principal &&
+                    principalsMatch(current, candidate) &&
                     verifySignatureBy(current, candidate)
             } ?: break
             current = nextIssuer
         }
         return null
+    }
+
+    private fun principalsMatch(cert: X509Certificate, issuer: X509Certificate): Boolean {
+        val iss = cert.issuerX500Principal ?: return false
+        val sub = issuer.subjectX500Principal ?: return false
+        return iss == sub || iss.encoded.contentEquals(sub.encoded) ||
+            iss.name.equals(sub.name, ignoreCase = true)
     }
 
     private fun verifySignatureBy(cert: X509Certificate, issuer: X509Certificate): Boolean =
@@ -459,9 +545,13 @@ object PdfSignatureEngine {
         runCatching {
             val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("Cannot read PDF bytes for signature verification")
-            val trusted = loadTrustedCertificates(context)
+            val userTrusted = loadTrustedCertificates(context)
+            val bundledTrusted = loadBundledAssetCertificates(context)
+            val mergedTrusted = userTrusted + bundledTrusted.filter { (_, bc) ->
+                userTrusted.none { (_, uc) -> uc.encoded.contentEquals(bc.encoded) }
+            }
             val systemAnchors = loadSystemTrustAnchors()
-            inspectPdfSignatureBytes(rawBytes, trusted, systemAnchors, password)
+            inspectPdfSignatureBytes(rawBytes, mergedTrusted, systemAnchors, password)
         }
     }
 
@@ -519,23 +609,60 @@ object PdfSignatureEngine {
                 var sigAlgName = "Unknown"
                 var failureReason = ""
 
+                // Always extract raw CMS /Contents and parse embedded X.509 certificate(s)
+                // even if /ByteRange fails, so Signer CN / Issuer / Algorithm / Validity are shown.
+                val rawCmsBytes = runCatching {
+                    sig.getContents(pdfBytes)
+                }.getOrNull()?.takeIf { it.isNotEmpty() } ?: runCatching {
+                    sig.cosObject.getString(COSName.CONTENTS)?.toByteArray(Charsets.ISO_8859_1)
+                }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+                val conv = JcaX509CertificateConverter().setProvider(bcProvider)
+                if (rawCmsBytes != null) {
+                    runCatching {
+                        val trimmedCms = trimTrailingZerosIfNeeded(rawCmsBytes)
+                        val cmsOnly = CMSSignedData(trimmedCms)
+                        cmsOnly.certificates?.getMatches(null)?.forEach { holder ->
+                            if (holder is X509CertificateHolder) {
+                                runCatching { chainCerts += conv.getCertificate(holder) }
+                            }
+                        }
+                        val signerInfo = cmsOnly.signerInfos?.signers?.firstOrNull()
+                        if (signerInfo != null) {
+                            @Suppress("UNCHECKED_CAST")
+                            val matches = cmsOnly.certificates?.getMatches(
+                                signerInfo.sid as org.bouncycastle.util.Selector<X509CertificateHolder>
+                            )
+                            val holder = matches?.firstOrNull()
+                            if (holder != null) {
+                                signerCert = conv.getCertificate(holder)
+                                sigAlgName = "${signerCert?.sigAlgName ?: "Unknown"} / ${subFilter.ifBlank { "CMS" }}"
+                            }
+                        }
+                        if (signerCert == null && chainCerts.isNotEmpty()) {
+                            signerCert = chainCerts.first()
+                            sigAlgName = "${signerCert?.sigAlgName ?: "Unknown"} / ${subFilter.ifBlank { "CMS" }}"
+                        }
+                    }
+                }
+
                 if (!byteRangeValid) {
                     failureReason = "Signed byte range is missing or exceeds file length."
                 } else {
                     try {
                         val signedContent = sig.getSignedContent(pdfBytes)
-                        val cmsBytes = sig.getContents(pdfBytes)
+                        val cmsBytes = rawCmsBytes
                         if (cmsBytes == null || cmsBytes.isEmpty()) {
                             failureReason = "Signature /Contents dictionary is empty."
                         } else if (subFilter.equals("adbe.pkcs7.sha1", ignoreCase = true)) {
                             val cms = CMSSignedData(cmsBytes)
-                            val signerInfos = cms.signerInfos?.signers
-                            val signer = signerInfos?.firstOrNull()
+                            val signer = cms.signerInfos?.signers?.firstOrNull()
                             val certStore = cms.certificates
-                            val conv = JcaX509CertificateConverter().setProvider(bcProvider)
-                            certStore?.getMatches(null)?.forEach { holder ->
-                                if (holder is X509CertificateHolder) {
-                                    runCatching { chainCerts += conv.getCertificate(holder) }
+                            if (chainCerts.isEmpty()) {
+                                certStore?.getMatches(null)?.forEach { holder ->
+                                    if (holder is X509CertificateHolder) {
+                                        runCatching { chainCerts += conv.getCertificate(holder) }
+                                    }
                                 }
                             }
                             if (signer != null) {
@@ -544,7 +671,7 @@ object PdfSignatureEngine {
                                 val holder = matches?.firstOrNull()
                                 if (holder != null) {
                                     signerCert = conv.getCertificate(holder)
-                                    sigAlgName = signerCert.sigAlgName ?: "RSA/SHA1"
+                                    sigAlgName = signerCert?.sigAlgName ?: "RSA/SHA1"
                                     val sha1 = MessageDigest.getInstance("SHA-1").digest(signedContent)
                                     val innerData = (cms.signedContent?.content as? ByteArray)
                                     val digestOk = innerData != null && innerData.contentEquals(sha1)
@@ -561,10 +688,11 @@ object PdfSignatureEngine {
                             // Standard detached CMS/PKCS#7 (adbe.pkcs7.detached, ETSI.CAdES.detached, etc.)
                             val processable = CMSProcessableByteArray(signedContent)
                             val cms = CMSSignedData(processable, cmsBytes)
-                            val conv = JcaX509CertificateConverter().setProvider(bcProvider)
-                            cms.certificates?.getMatches(null)?.forEach { holder ->
-                                if (holder is X509CertificateHolder) {
-                                    runCatching { chainCerts += conv.getCertificate(holder) }
+                            if (chainCerts.isEmpty()) {
+                                cms.certificates?.getMatches(null)?.forEach { holder ->
+                                    if (holder is X509CertificateHolder) {
+                                        runCatching { chainCerts += conv.getCertificate(holder) }
+                                    }
                                 }
                             }
                             val signer = cms.signerInfos?.signers?.firstOrNull()
@@ -574,7 +702,7 @@ object PdfSignatureEngine {
                                 val holder = matches?.firstOrNull()
                                 if (holder != null) {
                                     signerCert = conv.getCertificate(holder)
-                                    sigAlgName = "${signerCert.sigAlgName ?: "Unknown"} / ${subFilter.ifBlank { "CMS" }}"
+                                    sigAlgName = "${signerCert?.sigAlgName ?: "Unknown"} / ${subFilter.ifBlank { "CMS" }}"
                                     cryptoVerified = signer.verify(
                                         JcaSimpleSignerInfoVerifierBuilder().setProvider(bcProvider).build(signerCert)
                                     )
@@ -643,7 +771,9 @@ object PdfSignatureEngine {
                     PdfSignatureTrustStatus.UNSIGNED -> "Unsigned" to "No digital signatures."
                 }
 
-                val fieldName = doc.signatureFields?.getOrNull(idx)?.fullyQualifiedName ?: "Signature${idx + 1}"
+                val sigField = doc.signatureFields?.getOrNull(idx)
+                val fieldName = sigField?.fullyQualifiedName ?: "Signature${idx + 1}"
+                val (sigPageIndex, sigRectNorm) = extractSignatureWidgetPlacement(doc, sigField)
                 val chainSummaries = chainCerts.mapIndexed { cIdx, c ->
                     val cn = extractDnField(c.subjectX500Principal?.name.orEmpty(), "CN").ifBlank { "Cert #${cIdx + 1}" }
                     val icn = extractDnField(c.issuerX500Principal?.name.orEmpty(), "CN").ifBlank { "Issuer" }
@@ -680,7 +810,9 @@ object PdfSignatureEngine {
                     sha1Fingerprint = signerCert?.let { fingerprintHex(it.encoded, "SHA-1") }.orEmpty(),
                     byteRangeSummary = byteRangeSummary,
                     certDerBytes = signerCert?.encoded,
-                    chainCertSummaries = chainSummaries
+                    chainCertSummaries = chainSummaries,
+                    pageIndex = sigPageIndex,
+                    rectNorm = sigRectNorm
                 )
             }
 
@@ -697,6 +829,30 @@ object PdfSignatureEngine {
             )
         }
     }
+
+    private fun trimTrailingZerosIfNeeded(bytes: ByteArray): ByteArray {
+        var end = bytes.size
+        while (end > 0 && bytes[end - 1] == 0.toByte()) end--
+        return if (end == bytes.size) bytes else bytes.copyOf(end)
+    }
+
+    private fun extractSignatureWidgetPlacement(
+        doc: PDDocument,
+        sigField: com.tom_roush.pdfbox.pdmodel.interactive.form.PDSignatureField?
+    ): Pair<Int, FloatArray?> = runCatching {
+        val widget = sigField?.widgets?.firstOrNull() ?: return@runCatching (0 to null)
+        val rect = widget.rectangle ?: return@runCatching (0 to null)
+        val page = widget.page
+        val pageIdx = if (page != null) doc.pages.indexOf(page).takeIf { it >= 0 } ?: 0 else 0
+        val box = (page ?: doc.getPage(pageIdx)).let { it.cropBox ?: it.mediaBox } ?: return@runCatching (pageIdx to null)
+        if (box.width <= 0f || box.height <= 0f) return@runCatching (pageIdx to null)
+        val left = ((rect.lowerLeftX - box.lowerLeftX) / box.width).coerceIn(0f, 1f)
+        val right = ((rect.upperRightX - box.lowerLeftX) / box.width).coerceIn(0f, 1f)
+        val top = ((box.upperRightY - rect.upperRightY) / box.height).coerceIn(0f, 1f)
+        val bottom = ((box.upperRightY - rect.lowerLeftY) / box.height).coerceIn(0f, 1f)
+        if (right <= left || bottom <= top) return@runCatching (pageIdx to null)
+        pageIdx to floatArrayOf(left, top, right, bottom)
+    }.getOrDefault(0 to null)
 
     private fun extractDocMdpPermission(sig: PDSignature): Int? = runCatching {
         val refs = sig.cosObject.getDictionaryObject(COSName.REFERENCE) as? COSArray ?: return@runCatching null
