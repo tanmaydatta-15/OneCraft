@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -192,8 +193,11 @@ fun SpotifyDownloaderScreen(
 
     fun runResolve(overrideInput: String? = null) {
         val input = (overrideInput ?: queryText).trim()
-        if (input.isBlank()) {
-            errorBanner = "Paste a Spotify URL or enter a song name."
+        val validationError = SpotifyTrackResolver.validateUserInput(input)
+        if (validationError != null) {
+            activeResolveJob?.cancel()
+            clearPreviousResults()
+            errorBanner = validationError
             return
         }
         keyboard?.hide()
@@ -308,6 +312,7 @@ fun SpotifyDownloaderScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .clipToBounds()
                             .padding(start = 14.dp, end = 6.dp),
                         contentAlignment = Alignment.CenterStart,
                     ) {
@@ -415,10 +420,71 @@ fun SpotifyDownloaderScreen(
             }
         }
 
-        // Inline error banner if resolve failed
+        // Inline error card with Retry & Downloads fallback if resolve failed
         if (!errorBanner.isNullOrBlank()) {
             item(key = "error_banner") {
-                WarningBanner(text = errorBanner.orEmpty())
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = WarningBgLight,
+                    border = BorderStroke(1.dp, WarningFgLight.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("spotify_error_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.WarningAmber,
+                                contentDescription = null,
+                                tint = WarningFgLight,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = errorBanner.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WarningFgLight,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { runResolve() },
+                                enabled = !isResolving && queryText.isNotBlank(),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SpotifyGreen,
+                                    contentColor = Color.White,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.testTag("spotify_error_retry_btn"),
+                            ) {
+                                Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.Transparent,
+                                border = BorderStroke(1.dp, WarningFgLight.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable { onOpenDownloadsQueue() }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = "Open Downloads",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = WarningFgLight,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
 

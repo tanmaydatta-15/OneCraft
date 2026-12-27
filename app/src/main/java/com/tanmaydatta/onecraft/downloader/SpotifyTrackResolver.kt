@@ -109,13 +109,43 @@ object SpotifyTrackResolver {
             lower.contains("music.youtube.com/")
     }
 
+    /**
+     * Cheap client-side validation executed before showing any loading spinner or starting
+     * network/extractor work. Returns a user-readable error message, or null if valid.
+     */
+    internal fun validateUserInput(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isBlank()) {
+            return "Enter a song name or paste a Spotify or YouTube link."
+        }
+        val lower = trimmed.lowercase()
+        if (lower.startsWith("spotify:")) {
+            val parts = trimmed.split(':').filter { it.isNotBlank() }
+            if (parts.size < 3) {
+                return "That Spotify URI looks incomplete. Paste a full track, album, or playlist link."
+            }
+            return null
+        }
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            val host = runCatching { java.net.URI(trimmed).host }.getOrNull()
+            if (host.isNullOrBlank() || !host.contains('.')) {
+                return "That URL looks invalid. Paste a complete http:// or https:// link."
+            }
+            return null
+        }
+        if (Regex("""^[a-zA-Z]{2,10}://""").containsMatchIn(trimmed)) {
+            return "Unsupported link scheme. Use an https:// Spotify/YouTube link or search by song name."
+        }
+        return null
+    }
+
     suspend fun resolveInput(
         context: Context,
         rawInput: String,
     ): Result<SpotifyResolutionResult> = withContext(Dispatchers.IO) {
         val trimmed = rawInput.trim()
-        if (trimmed.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("Enter a song name or paste a Spotify or YouTube link"))
+        validateUserInput(trimmed)?.let { msg ->
+            return@withContext Result.failure(IllegalArgumentException(msg))
         }
         try {
             val result = withTimeout(RESOLVE_TIMEOUT_MS) {

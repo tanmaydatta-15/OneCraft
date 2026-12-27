@@ -473,6 +473,7 @@ class HybridMediaEngineTest {
         val stages = com.tanmaydatta.onecraft.data.model.DownloadStage.values().toList()
         assertEquals(
             listOf(
+                com.tanmaydatta.onecraft.data.model.DownloadStage.IDLE,
                 com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING,
                 com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
                 com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING,
@@ -482,10 +483,24 @@ class HybridMediaEngineTest {
             ),
             stages
         )
+        assertEquals("Idle", com.tanmaydatta.onecraft.data.model.DownloadStage.IDLE.label)
         assertEquals("Resolving", com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING.label)
         assertEquals("Processing", com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING.label)
         assertEquals("Saving", com.tanmaydatta.onecraft.data.model.DownloadStage.SAVING.label)
         assertEquals("Failed", com.tanmaydatta.onecraft.data.model.DownloadStage.FAILED.label)
+    }
+
+    @Test
+    fun `spotify input validation rejects blank and malformed urls before spinner`() {
+        assertTrue(SpotifyTrackResolver.validateUserInput("") != null)
+        assertTrue(SpotifyTrackResolver.validateUserInput("   ") != null)
+        assertTrue(SpotifyTrackResolver.validateUserInput("spotify:") != null)
+        assertTrue(SpotifyTrackResolver.validateUserInput("https://notahost") != null)
+        assertTrue(SpotifyTrackResolver.validateUserInput("ftp://example.com/song.mp3") != null)
+
+        assertEquals(null, SpotifyTrackResolver.validateUserInput("https://open.spotify.com/track/123456"))
+        assertEquals(null, SpotifyTrackResolver.validateUserInput("spotify:track:123456"))
+        assertEquals(null, SpotifyTrackResolver.validateUserInput("kesariya arijit singh"))
     }
 
     @Test
@@ -550,6 +565,30 @@ class HybridMediaEngineTest {
         assertEquals(com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING, retried.stage)
         assertEquals(null, retried.errorMessage)
         assertEquals("Retrying…", retried.statusMessage)
+    }
+
+    @Test
+    fun `video rename sanitizer strips forbidden characters and preserves extension`() {
+        assertEquals(
+            "My Holiday Clip",
+            com.tanmaydatta.onecraft.ui.player.sanitizeVideoRenameBase("  My: /Holiday\\ *Clip?.  ")
+        )
+        assertEquals(
+            "",
+            com.tanmaydatta.onecraft.ui.player.sanitizeVideoRenameBase("/\\:*?\"<>|...")
+        )
+        assertEquals(
+            "Vacation 2026.mp4",
+            com.tanmaydatta.onecraft.ui.player.buildVideoDisplayName("Vacation 2026", "IMG_001.mp4")
+        )
+        assertEquals(
+            "Vacation 2026.mp4",
+            com.tanmaydatta.onecraft.ui.player.buildVideoDisplayName("Vacation 2026.mp4", "IMG_001.mp4")
+        )
+        assertEquals(
+            "Clip.mkv",
+            com.tanmaydatta.onecraft.ui.player.buildVideoDisplayName("Clip", null, fallbackExt = "mkv")
+        )
     }
 }
 

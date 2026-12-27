@@ -527,21 +527,68 @@ private fun FileInfoRow(label: String, value: String) {
     }
 }
 
+internal fun sanitizeVideoRenameBase(rawInput: String): String {
+    return rawInput
+        .replace(Regex("""[/\\:*?"<>|]"""), "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .trimEnd('.')
+        .trim()
+}
+
+internal fun buildVideoDisplayName(rawBase: String, currentDisplayName: String?, fallbackExt: String = ""): String {
+    val cleanBase = sanitizeVideoRenameBase(rawBase)
+    val existingExt = currentDisplayName
+        ?.takeIf { it.contains('.') }
+        ?.substringAfterLast('.', "")
+        ?.takeIf { it.isNotBlank() && it.length <= 6 }
+        ?: fallbackExt.trimStart('.')
+    val hasExtAlready = existingExt.isNotBlank() &&
+        cleanBase.endsWith(".$existingExt", ignoreCase = true)
+    return when {
+        cleanBase.isBlank() -> ""
+        existingExt.isNotBlank() && !hasExtAlready -> "$cleanBase.$existingExt"
+        else -> cleanBase
+    }
+}
+
 @Composable
 internal fun LocalVideoRenameDialog(
     currentTitle: String,
+    errorMessage: String? = null,
+    isBusy: Boolean = false,
+    onClearError: () -> Unit = {},
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var draft by remember(currentTitle) { mutableStateOf(currentTitle) }
+    val sanitized = remember(draft) { sanitizeVideoRenameBase(draft) }
+    val localValidationError = remember(draft) {
+        when {
+            draft.isBlank() -> "Enter a file name."
+            sanitized.isBlank() -> "Name cannot contain only invalid characters (/ \\ : * ? \" < > |)."
+            else -> null
+        }
+    }
+    val displayedError = errorMessage ?: localValidationError
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isBusy) onDismiss() },
         title = { Text("Rename video", fontWeight = FontWeight.Bold) },
         text = {
             OutlinedTextField(
                 value = draft,
-                onValueChange = { draft = it },
+                onValueChange = {
+                    draft = it
+                    if (errorMessage != null) onClearError()
+                },
                 singleLine = true,
+                enabled = !isBusy,
+                isError = displayedError != null && (errorMessage != null || draft.isNotBlank()),
+                supportingText = {
+                    if (displayedError != null && (errorMessage != null || draft.isNotBlank())) {
+                        Text(displayedError, color = MaterialTheme.colorScheme.error)
+                    }
+                },
                 label = { Text("New name") },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -551,17 +598,15 @@ internal fun LocalVideoRenameDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val cleaned = draft.trim()
-                    if (cleaned.isNotBlank()) onConfirm(cleaned)
-                    onDismiss()
+                    if (sanitized.isNotBlank()) onConfirm(sanitized)
                 },
-                enabled = draft.trim().isNotBlank(),
+                enabled = !isBusy && sanitized.isNotBlank(),
             ) {
-                Text("Rename", fontWeight = FontWeight.SemiBold)
+                Text(if (isBusy) "Saving…" else "Rename", fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss, enabled = !isBusy) { Text("Cancel") }
         },
     )
 }

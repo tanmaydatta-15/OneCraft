@@ -180,6 +180,7 @@ enum class DownloadFormatPreset(
 }
 
 enum class DownloadStage(val label: String) {
+    IDLE("Idle"),
     RESOLVING("Resolving"),
     DOWNLOADING("Downloading"),
     PROCESSING("Processing"),

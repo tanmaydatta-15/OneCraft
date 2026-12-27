@@ -10,6 +10,8 @@
 package com.tanmaydatta.onecraft.ui.player
 
 import android.app.Activity
+import android.app.RecoverableSecurityException
+import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -17,10 +19,14 @@ import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.AnimatedVisibility
@@ -395,7 +401,60 @@ fun OpenTuneVideoPlayerView(
     val latestSleepTimer by rememberUpdatedState(activeSleepTimer)
     val loopVideo = playbackState.repeatMode == Player.REPEAT_MODE_ONE
 
-    val displayTitle = remember(track.title) { formatVideoDisplayTitle(track.title) }
+    var renamedTitleOverride by remember(track.id) { mutableStateOf<String?>(null) }
+    var renameErrorMessage by remember(track.id) { mutableStateOf<String?>(null) }
+    var isRenaming by remember(track.id) { mutableStateOf(false) }
+    var pendingRenameUri by remember(track.id) { mutableStateOf<Uri?>(null) }
+    var pendingRenameDisplayName by remember(track.id) { mutableStateOf<String?>(null) }
+    var pendingRenameCleanBase by remember(track.id) { mutableStateOf<String?>(null) }
+
+    val displayTitle = remember(track.title, renamedTitleOverride) {
+        formatVideoDisplayTitle(renamedTitleOverride ?: track.title)
+    }
+
+    val renamePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val uri = pendingRenameUri
+        val targetDisplayName = pendingRenameDisplayName
+        val cleanBase = pendingRenameCleanBase
+        pendingRenameUri = null
+        pendingRenameDisplayName = null
+        pendingRenameCleanBase = null
+
+        if (result.resultCode != Activity.RESULT_OK) {
+            isRenaming = false
+            renameErrorMessage = "Write permission denied. Video was not renamed."
+            return@rememberLauncherForActivityResult
+        }
+        if (uri == null || targetDisplayName.isNullOrBlank() || cleanBase.isNullOrBlank()) {
+            isRenaming = false
+            renameErrorMessage = "Rename request expired. Please try again."
+            return@rememberLauncherForActivityResult
+        }
+        try {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, targetDisplayName)
+                put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+            }
+            val updated = context.contentResolver.update(uri, values, null, null)
+            isRenaming = false
+            if (updated > 0) {
+                renamedTitleOverride = cleanBase
+                renameErrorMessage = null
+                showRenameDialog = false
+                statusHudLabel = "Renamed to $cleanBase"
+            } else {
+                renameErrorMessage = "Could not rename video. A file with that name may already exist."
+            }
+        } catch (sec: SecurityException) {
+            isRenaming = false
+            renameErrorMessage = "Permission denied while renaming: ${sec.message ?: "storage blocked write"}."
+        } catch (t: Throwable) {
+            isRenaming = false
+            renameErrorMessage = "Rename failed: ${t.message ?: "unexpected storage error"}."
+        }
+    }
     val folderLabel = remember(track) { extractFolderDisplayName(track) }
     var chapters by remember(track.id) { mutableStateOf<List<VideoChapterItem>>(emptyList()) }
     LaunchedEffect(track.id, track.uriString) {
@@ -1136,22 +1195,131 @@ fun OpenTuneVideoPlayerView(
         if (showRenameDialog) {
             LocalVideoRenameDialog(
                 currentTitle = displayTitle,
-                onConfirm = { newName ->
-                    val renamed = runCatching {
+                errorMessage = renameErrorMessage,
+                isBusy = isRenaming,
+                onClearError = { renameErrorMessage = null },
+                onConfirm = { newBaseName ->
+                    val cleanBase = sanitizeVideoRenameBase(newBaseName)
+                    if (cleanBase.isBlank()) {
+                        renameErrorMessage = "Enter a valid file name."
+                        return@LocalVideoRenameDialog
+                    }
+                    val parsedUri = runCatching { Uri.parse(track.uriString) }.getOrNull()
+                    if (parsedUri?.scheme == "content") {
+                        isRenaming = true
+                        renameErrorMessage = null
+                        val currentDisplayName = runCatching {
+                            context.contentResolver.query(
+                                parsedUri,
+                                arrayOf(OpenableColumns.DISPLAY_NAME),
+                                null,
+                                null,
+                                null
+                            )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+                        }.getOrNull()
+                        val fallbackExt = track.mimeType.substringAfter('/', "").lowercase()
+                            .takeIf { it in setOf("mp4", "mkv", "webm", "mov", "avi", "3gp") }.orEmpty()
+                        val targetDisplayName = buildVideoDisplayName(cleanBase, currentDisplayName, fallbackExt)
+                        if (targetDisplayName.isBlank()) {
+                            isRenaming = false
+                            renameErrorMessage = "Enter a valid file name."
+                            return@LocalVideoRenameDialog
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            try {
+                                pendingRenameUri = parsedUri
+                                pendingRenameDisplayName = targetDisplayName
+                                pendingRenameCleanBase = cleanBase
+                                val pi = MediaStore.createWriteRequest(context.contentResolver, listOf(parsedUri))
+                                renamePermissionLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                            } catch (t: Throwable) {
+                                pendingRenameUri = null
+                                pendingRenameDisplayName = null
+                                pendingRenameCleanBase = null
+                                isRenaming = false
+                                renameErrorMessage = "Unable to request write permission: ${t.message ?: "unsupported storage provider"}."
+                            }
+                        } else {
+                            try {
+                                val values = ContentValues().apply {
+                                    put(MediaStore.MediaColumns.DISPLAY_NAME, targetDisplayName)
+                                    put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+                                }
+                                val updated = context.contentResolver.update(parsedUri, values, null, null)
+                                isRenaming = false
+                                if (updated > 0) {
+                                    renamedTitleOverride = cleanBase
+                                    renameErrorMessage = null
+                                    showRenameDialog = false
+                                    statusHudLabel = "Renamed to $cleanBase"
+                                } else {
+                                    renameErrorMessage = "Could not rename video. A file with that name may already exist."
+                                }
+                            } catch (sec: SecurityException) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException) {
+                                    pendingRenameUri = parsedUri
+                                    pendingRenameDisplayName = targetDisplayName
+                                    pendingRenameCleanBase = cleanBase
+                                    renamePermissionLauncher.launch(
+                                        IntentSenderRequest.Builder(sec.userAction.actionIntent.intentSender).build()
+                                    )
+                                } else {
+                                    isRenaming = false
+                                    renameErrorMessage = "Write permission denied for this video."
+                                }
+                            } catch (t: Throwable) {
+                                isRenaming = false
+                                renameErrorMessage = "Rename failed: ${t.message ?: "unexpected error"}."
+                            }
+                        }
+                    } else {
+                        // Direct file:// or app-private storage path fallback
                         val file = when {
-                            track.uriString.startsWith("file://") -> Uri.parse(track.uriString).path?.let { File(it) }
-                            File(track.uriString).exists() -> File(track.uriString)
+                            track.uriString.startsWith("file://") -> parsedUri?.path?.let { File(it) }
+                            track.uriString.startsWith("/") -> File(track.uriString)
                             else -> null
                         }
-                        if (file != null && file.exists()) {
-                            val ext = file.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
-                            val dest = File(file.parentFile, "$newName$ext")
+                        if (file == null || !file.exists()) {
+                            renameErrorMessage = "Video file not found on device storage."
+                            return@LocalVideoRenameDialog
+                        }
+                        val parent = file.parentFile
+                        if (parent == null) {
+                            renameErrorMessage = "Cannot resolve parent folder for this video."
+                            return@LocalVideoRenameDialog
+                        }
+                        val targetName = buildVideoDisplayName(cleanBase, file.name)
+                        val dest = File(parent, targetName)
+                        if (dest.absolutePath.equals(file.absolutePath, ignoreCase = false)) {
+                            renamedTitleOverride = cleanBase
+                            renameErrorMessage = null
+                            showRenameDialog = false
+                            return@LocalVideoRenameDialog
+                        }
+                        if (dest.exists()) {
+                            renameErrorMessage = "A file named \"$targetName\" already exists."
+                            return@LocalVideoRenameDialog
+                        }
+                        val renamed = try {
                             file.renameTo(dest)
-                        } else false
-                    }.getOrDefault(false)
-                    statusHudLabel = if (renamed) "Renamed to $newName" else "Rename unavailable for this storage URI"
+                        } catch (t: Throwable) {
+                            renameErrorMessage = "Rename failed: ${t.message ?: "filesystem error"}."
+                            return@LocalVideoRenameDialog
+                        }
+                        if (renamed) {
+                            renamedTitleOverride = cleanBase
+                            renameErrorMessage = null
+                            showRenameDialog = false
+                            statusHudLabel = "Renamed to $cleanBase"
+                        } else {
+                            renameErrorMessage = "Unable to rename file in this storage location."
+                        }
+                    }
                 },
-                onDismiss = { showRenameDialog = false },
+                onDismiss = {
+                    renameErrorMessage = null
+                    showRenameDialog = false
+                },
             )
         }
 
