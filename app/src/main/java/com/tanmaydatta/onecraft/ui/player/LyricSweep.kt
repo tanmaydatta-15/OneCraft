@@ -284,24 +284,26 @@ internal fun featherUnlit(x: Float): Float {
 internal class SweepPainter(private val layout: SweepLayout, val featherPx: Float, private val padX: Float, private val padY: Float) {
     private val brushes: Array<Brush> = Array(layout.rows) { featherBrush(featherPx, layout.rtl) }
 
-    fun draw(scope: DrawScope, front: Float, strength: Float) = with(scope) {
-        if (strength <= 0.001f) return
-        val half = featherPx / 2
-        val last = layout.rows - 1
-        for (r in 0..last) {
-            val along = front - layout.rowStart[r]
-            if (along - half >= layout.rowLength[r]) continue // all lit
-            val left = layout.rowLeft[r] - padX
-            val top = layout.rowTop[r] - if (r == 0) padY else 0f
-            val width = layout.rowRight[r] - layout.rowLeft[r] + padX * 2
-            val height = layout.rowBottom[r] - layout.rowTop[r] + (if (r == 0) padY else 0f) + (if (r == last) padY else 0f)
-            if (along + half <= 0f) {
-                drawRect(Color.Black, Offset(left, top), Size(width, height), alpha = strength, blendMode = BlendMode.DstOut)
-                continue
-            }
-            val x = layout.xOn(r, front)
-            translate(left = x) {
-                drawRect(brushes[r], Offset(left - x, top), Size(width, height), alpha = strength, blendMode = BlendMode.DstOut)
+    fun draw(scope: DrawScope, front: Float, strength: Float) {
+        with(scope) {
+            if (strength <= 0.001f) return
+            val half = featherPx / 2
+            val last = layout.rows - 1
+            for (r in 0..last) {
+                val along = front - layout.rowStart[r]
+                if (along - half >= layout.rowLength[r]) continue // all lit
+                val left = layout.rowLeft[r] - padX
+                val top = layout.rowTop[r] - if (r == 0) padY else 0f
+                val width = layout.rowRight[r] - layout.rowLeft[r] + padX * 2
+                val height = layout.rowBottom[r] - layout.rowTop[r] + (if (r == 0) padY else 0f) + (if (r == last) padY else 0f)
+                if (along + half <= 0f) {
+                    drawRect(Color.Black, Offset(left, top), Size(width, height), alpha = strength, blendMode = BlendMode.DstOut)
+                    continue
+                }
+                val x = layout.xOn(r, front)
+                translate(left = x) {
+                    drawRect(brushes[r], Offset(left - x, top), Size(width, height), alpha = strength, blendMode = BlendMode.DstOut)
+                }
             }
         }
     }
