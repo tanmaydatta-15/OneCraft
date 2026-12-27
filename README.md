@@ -7,7 +7,7 @@
 <h1>OneCraft</h1>
 
 <p>
-  <strong>100% Offline-First Android Media Player, PDF Studio &amp; Privacy Browser</strong><br/>
+  <strong>100% Offline-First Android Media Player, PDF Studio &amp; </strong><br/>
   <em>Rust Core Engine (<code>crates/</code>) &bull; Kotlin &amp; Jetpack Compose Material 3 UI (<code>app/</code>)</em>
 </p>
 
