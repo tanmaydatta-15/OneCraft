@@ -132,6 +132,17 @@ fun FormatSelectionSheet(
     var clipEndText by remember(rawUrl) { mutableStateOf("00:00:30") }
 
     var retryCounter by remember(rawUrl) { mutableStateOf(0) }
+    var sheetMode by remember {
+        mutableStateOf(
+            if (FlowDownloadUiPrefs.isCompactMode(context)) FlowDownloadSheetMode.COMPACT
+            else FlowDownloadSheetMode.CLASSIC
+        )
+    }
+    var selectedCodec by remember { mutableStateOf(FlowDownloadUiPrefs.defaultCodec(context)) }
+    var selectedContainer by remember { mutableStateOf("mp4") }
+    var selectedAudioExt by remember { mutableStateOf("m4a") }
+    var compactAudioOnly by remember(rawUrl) { mutableStateOf(false) }
+    var connectionsCount by remember { mutableStateOf(FlowDownloadUiPrefs.connectionsPerFile(context)) }
     var isPreviewPlaying by remember { mutableStateOf(false) }
     val previewPlayer = remember(context) { ExoPlayer.Builder(context).build() }
     DisposableEffect(previewPlayer) {
@@ -263,7 +274,12 @@ fun FormatSelectionSheet(
                                 val targetAudioExt = if (firstAudioOpt?.ext == "m4a" || firstAudioOpt?.codecLabel == "AAC") "m4a" else "opus"
                                 append("--extract-audio --audio-format $targetAudioExt ")
                             }
-                            append("--embed-thumbnail --convert-thumbnails jpg --embed-metadata ")
+                            if (audioOnly) {
+                                // JAudioTagger embeds cover art on audio files; avoid yt-dlp errors on .webm containers.
+                                append("--write-thumbnail --convert-thumbnails jpg --embed-metadata ")
+                            } else {
+                                append("--embed-thumbnail --convert-thumbnails jpg --embed-metadata ")
+                            }
                             append("--parse-metadata \"channel:%(meta_artist)s\" ")
                             if (selectedSubLangs.isNotEmpty()) {
                                 append("--write-subs --sub-langs ${selectedSubLangs.joinToString(",")} ")
@@ -294,6 +310,19 @@ fun FormatSelectionSheet(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Download", fontWeight = FontWeight.Bold)
                 }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                FlowDownloadSheetModeToggle(
+                    mode = sheetMode,
+                    onModeChange = { next ->
+                        sheetMode = next
+                        FlowDownloadUiPrefs.setCompactMode(context, next == FlowDownloadSheetMode.COMPACT)
+                    },
+                )
             }
 
             if (isLoading) {
@@ -522,6 +551,70 @@ fun FormatSelectionSheet(
                 }
 
                 inspected?.let { fmt ->
+                    val startFlowDownload = { audioOnly: Boolean ->
+                        val targetUrl = fmt.sourceUrl
+                        val flags = buildString {
+                            if (audioOnly) {
+                                val aId = selectedAudioIds.firstOrNull() ?: fmt.suggestedAudioId
+                                if (aId != null) append("-f $aId ")
+                                append("--extract-audio --audio-format $selectedAudioExt ")
+                                append("--write-thumbnail --convert-thumbnails jpg --embed-metadata ")
+                            } else {
+                                val vId = selectedVideoId ?: fmt.suggestedVideoId
+                                val aId = selectedAudioIds.firstOrNull() ?: fmt.suggestedAudioId
+                                if (vId != null && aId != null) append("-f $vId+$aId ")
+                                else if (vId != null) append("-f $vId ")
+                                append("-S vcodec:${selectedCodec.ytDlpSort} ")
+                                append("--merge-output-format $selectedContainer ")
+                                append("--embed-thumbnail --convert-thumbnails jpg --embed-metadata ")
+                                if (embedSubtitles) append("--write-subs ")
+                            }
+                            append("--concurrent-fragments $connectionsCount ")
+                        }.trim()
+                        FlowDownloadUiPrefs.setConnectionsPerFile(context, connectionsCount)
+                        FlowDownloadUiPrefs.setDefaultCodec(context, selectedCodec)
+                        onStartCustomDownload(
+                            listOf(targetUrl),
+                            customTitle.takeIf { it.isNotBlank() },
+                            if (audioOnly) DownloadFormatPreset.AUDIO_OPUS_HIGH else DownloadFormatPreset.VIDEO_MP4_HIGH,
+                            flags,
+                        )
+                        onDismiss()
+                    }
+                    if (sheetMode == FlowDownloadSheetMode.COMPACT) {
+                        FlowCompactDownloadPanel(
+                            title = customTitle.ifBlank { fmt.title },
+                            onTitleChange = { customTitle = it },
+                            isAudioOnly = compactAudioOnly,
+                            onAudioOnlyChange = { compactAudioOnly = it },
+                            videoOptions = (fmt.videoOnlyFormats + fmt.combinedFormats),
+                            selectedVideoId = selectedVideoId ?: fmt.suggestedVideoId,
+                            onSelectVideoId = { id -> selectedVideoId = id; useSuggestedMerge = false },
+                            selectedContainer = selectedContainer,
+                            onSelectContainer = { selectedContainer = it },
+                            selectedAudioFormat = selectedAudioExt,
+                            onSelectAudioFormat = { selectedAudioExt = it },
+                            includeSubtitles = embedSubtitles,
+                            onIncludeSubtitlesChange = { embedSubtitles = it },
+                            connections = connectionsCount,
+                            onConnectionsChange = { connectionsCount = it },
+                            onDownload = { startFlowDownload(compactAudioOnly) },
+                        )
+                    } else {
+                        FlowClassicDownloadPanel(
+                            videoOptions = (fmt.videoOnlyFormats + fmt.combinedFormats),
+                            audioOptions = fmt.audioFormats,
+                            selectedVideoId = selectedVideoId,
+                            onSelectVideoId = { id -> selectedVideoId = id; useSuggestedMerge = false },
+                            selectedAudioId = selectedAudioIds.firstOrNull(),
+                            onSelectAudioOnly = { id -> selectedVideoId = null; selectedAudioIds = listOf(id); useSuggestedMerge = false },
+                            selectedCodec = selectedCodec,
+                            onSelectCodec = { codec -> selectedCodec = codec; FlowDownloadUiPrefs.setDefaultCodec(context, codec) },
+                            includeSubtitles = embedSubtitles,
+                            onIncludeSubtitlesChange = { embedSubtitles = it },
+                            onDownload = { startFlowDownload(selectedVideoId == null && selectedAudioIds.isNotEmpty()) },
+                        )
+                    }
                     Surface(
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,

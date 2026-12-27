@@ -1,0 +1,485 @@
+# Integration Notes — Adapting Flow UI into OneCraft (`com.tanmaydatta.onecraft`)
+
+These 64 Kotlin UI and helper files were extracted verbatim from `Flow-Tube/Flow` at commit `59398518a648a69a582bc29d236fc75fda755a65`.
+None of them have been modified yet; you will need to refactor the package names (`io.github.aedev.flow` -> `com.tanmaydatta.onecraft`), map `R.string.*` / `R.drawable.*` resources, and connect them to OneCraft's state/player/download APIs.
+
+## 1. External Dependencies Referenced by These Files
+
+Only the external packages actually imported by the included `.kt` files are listed below:
+
+### Compose Material 3 (44)
+- `androidx.compose.material3.AlertDialogDefaults`
+- `androidx.compose.material3.BasicAlertDialog`
+- `androidx.compose.material3.BottomSheetDefaults`
+- `androidx.compose.material3.Button`
+- `androidx.compose.material3.ButtonDefaults`
+- `androidx.compose.material3.ButtonGroupDefaults`
+- `androidx.compose.material3.DropdownMenuItem`
+- `androidx.compose.material3.ExperimentalMaterial3Api`
+- `androidx.compose.material3.ExperimentalMaterial3ExpressiveApi`
+- `androidx.compose.material3.ExposedDropdownMenu`
+- `androidx.compose.material3.ExposedDropdownMenuAnchorType`
+- `androidx.compose.material3.ExposedDropdownMenuBox`
+- `androidx.compose.material3.ExposedDropdownMenuDefaults`
+- `androidx.compose.material3.FilledIconButton`
+- `androidx.compose.material3.FilledTonalButton`
+- `androidx.compose.material3.FilledTonalIconButton`
+- `androidx.compose.material3.HorizontalDivider`
+- `androidx.compose.material3.Icon`
+- `androidx.compose.material3.IconButton`
+- `androidx.compose.material3.IconButtonDefaults`
+- `androidx.compose.material3.IconToggleButton`
+- `androidx.compose.material3.LinearProgressIndicator`
+- `androidx.compose.material3.ListItemColors`
+- `androidx.compose.material3.ListItemDefaults`
+- `androidx.compose.material3.LocalContentColor`
+- `androidx.compose.material3.LocalTextStyle`
+- `androidx.compose.material3.MaterialTheme`
+- `androidx.compose.material3.OutlinedButton`
+- `androidx.compose.material3.OutlinedTextField`
+- `androidx.compose.material3.SegmentedListItem`
+- `androidx.compose.material3.Slider`
+- `androidx.compose.material3.SliderDefaults`
+- `androidx.compose.material3.SliderState`
+- `androidx.compose.material3.Surface`
+- `androidx.compose.material3.Switch`
+- `androidx.compose.material3.SwitchDefaults`
+- `androidx.compose.material3.Text`
+- `androidx.compose.material3.TextButton`
+- `androidx.compose.material3.ToggleButton`
+- `androidx.compose.material3.ToggleButtonColors`
+- `androidx.compose.material3.ToggleButtonDefaults`
+- `androidx.compose.material3.ToggleButtonShapes`
+- `androidx.compose.material3.minimumInteractiveComponentSize`
+- `androidx.compose.material3.ripple`
+
+### Compose Material Icons (81)
+- `androidx.compose.material.icons.Icons`
+- `androidx.compose.material.icons.automirrored.filled.ArrowBack`
+- `androidx.compose.material.icons.automirrored.filled.OpenInNew`
+- `androidx.compose.material.icons.automirrored.filled._360`
+- `androidx.compose.material.icons.automirrored.outlined.ManageSearch`
+- `androidx.compose.material.icons.automirrored.rounded.QueueMusic`
+- `androidx.compose.material.icons.automirrored.rounded.VolumeUp`
+- `androidx.compose.material.icons.filled.Add`
+- `androidx.compose.material.icons.filled.AudioFile`
+- `androidx.compose.material.icons.filled.Bedtime`
+- `androidx.compose.material.icons.filled.Cast`
+- `androidx.compose.material.icons.filled.Check`
+- `androidx.compose.material.icons.filled.ChevronRight`
+- `androidx.compose.material.icons.filled.Close`
+- `androidx.compose.material.icons.filled.Cloud`
+- `androidx.compose.material.icons.filled.Equalizer`
+- `androidx.compose.material.icons.filled.FileOpen`
+- `androidx.compose.material.icons.filled.HighQuality`
+- `androidx.compose.material.icons.filled.PhotoCamera`
+- `androidx.compose.material.icons.filled.PictureInPicture`
+- `androidx.compose.material.icons.filled.QueryStats`
+- `androidx.compose.material.icons.filled.Remove`
+- `androidx.compose.material.icons.filled.ScreenRotation`
+- `androidx.compose.material.icons.filled.SkipNext`
+- `androidx.compose.material.icons.filled.Speed`
+- `androidx.compose.material.icons.filled.Subtitles`
+- `androidx.compose.material.icons.filled.Tune`
+- `androidx.compose.material.icons.filled.WbTwilight`
+- `androidx.compose.material.icons.outlined.AudioFile`
+- `androidx.compose.material.icons.outlined.Bedtime`
+- `androidx.compose.material.icons.outlined.Cast`
+- `androidx.compose.material.icons.outlined.ChatBubbleOutline`
+- `androidx.compose.material.icons.outlined.ClosedCaption`
+- `androidx.compose.material.icons.outlined.CreateNewFolder`
+- `androidx.compose.material.icons.outlined.Description`
+- `androidx.compose.material.icons.outlined.Download`
+- `androidx.compose.material.icons.outlined.Edit`
+- `androidx.compose.material.icons.outlined.Folder`
+- `androidx.compose.material.icons.outlined.FolderSpecial`
+- `androidx.compose.material.icons.outlined.Headphones`
+- `androidx.compose.material.icons.outlined.Image`
+- `androidx.compose.material.icons.outlined.Info`
+- `androidx.compose.material.icons.outlined.MoreTime`
+- `androidx.compose.material.icons.outlined.Movie`
+- `androidx.compose.material.icons.outlined.MusicNote`
+- `androidx.compose.material.icons.outlined.PermMedia`
+- `androidx.compose.material.icons.outlined.SdStorage`
+- `androidx.compose.material.icons.outlined.Search`
+- `androidx.compose.material.icons.outlined.Storage`
+- `androidx.compose.material.icons.outlined.VideoFile`
+- `androidx.compose.material.icons.outlined.VideoLibrary`
+- `androidx.compose.material.icons.rounded.AspectRatio`
+- `androidx.compose.material.icons.rounded.Bedtime`
+- `androidx.compose.material.icons.rounded.Cast`
+- `androidx.compose.material.icons.rounded.Check`
+- `androidx.compose.material.icons.rounded.ChevronRight`
+- `androidx.compose.material.icons.rounded.Close`
+- `androidx.compose.material.icons.rounded.CloseFullscreen`
+- `androidx.compose.material.icons.rounded.ClosedCaption`
+- `androidx.compose.material.icons.rounded.Compress`
+- `androidx.compose.material.icons.rounded.Fullscreen`
+- `androidx.compose.material.icons.rounded.GraphicEq`
+- `androidx.compose.material.icons.rounded.Headphones`
+- `androidx.compose.material.icons.rounded.KeyboardArrowDown`
+- `androidx.compose.material.icons.rounded.KeyboardArrowLeft`
+- `androidx.compose.material.icons.rounded.KeyboardArrowRight`
+- `androidx.compose.material.icons.rounded.Lock`
+- `androidx.compose.material.icons.rounded.OpenInFull`
+- `androidx.compose.material.icons.rounded.Palette`
+- `androidx.compose.material.icons.rounded.Pause`
+- `androidx.compose.material.icons.rounded.PictureInPicture`
+- `androidx.compose.material.icons.rounded.PlayArrow`
+- `androidx.compose.material.icons.rounded.RemoveModerator`
+- `androidx.compose.material.icons.rounded.Repeat`
+- `androidx.compose.material.icons.rounded.Replay`
+- `androidx.compose.material.icons.rounded.Settings`
+- `androidx.compose.material.icons.rounded.SkipNext`
+- `androidx.compose.material.icons.rounded.SkipPrevious`
+- `androidx.compose.material.icons.rounded.SlowMotionVideo`
+- `androidx.compose.material.icons.rounded.Tune`
+- `androidx.compose.material.icons.rounded.ZoomIn`
+
+### Jetpack Compose (Core / Foundation / Runtime / UI / Animation) (148)
+- `androidx.compose.animation.*`
+- `androidx.compose.animation.AnimatedContent`
+- `androidx.compose.animation.AnimatedVisibility`
+- `androidx.compose.animation.animateContentSize`
+- `androidx.compose.animation.core.*`
+- `androidx.compose.animation.core.Animatable`
+- `androidx.compose.animation.core.LinearEasing`
+- `androidx.compose.animation.core.RepeatMode`
+- `androidx.compose.animation.core.Spring`
+- `androidx.compose.animation.core.VectorConverter`
+- `androidx.compose.animation.core.animateFloat`
+- `androidx.compose.animation.core.animateFloatAsState`
+- `androidx.compose.animation.core.infiniteRepeatable`
+- `androidx.compose.animation.core.rememberInfiniteTransition`
+- `androidx.compose.animation.core.spring`
+- `androidx.compose.animation.core.tween`
+- `androidx.compose.animation.fadeIn`
+- `androidx.compose.animation.fadeOut`
+- `androidx.compose.animation.scaleIn`
+- `androidx.compose.animation.scaleOut`
+- `androidx.compose.animation.togetherWith`
+- `androidx.compose.foundation.Canvas`
+- `androidx.compose.foundation.background`
+- `androidx.compose.foundation.border`
+- `androidx.compose.foundation.clickable`
+- `androidx.compose.foundation.combinedClickable`
+- `androidx.compose.foundation.gestures.detectTapGestures`
+- `androidx.compose.foundation.gestures.detectVerticalDragGestures`
+- `androidx.compose.foundation.gestures.scrollBy`
+- `androidx.compose.foundation.interaction.MutableInteractionSource`
+- `androidx.compose.foundation.interaction.collectIsDraggedAsState`
+- `androidx.compose.foundation.interaction.collectIsPressedAsState`
+- `androidx.compose.foundation.layout.*`
+- `androidx.compose.foundation.layout.Arrangement`
+- `androidx.compose.foundation.layout.Box`
+- `androidx.compose.foundation.layout.BoxWithConstraints`
+- `androidx.compose.foundation.layout.Column`
+- `androidx.compose.foundation.layout.ColumnScope`
+- `androidx.compose.foundation.layout.ExperimentalLayoutApi`
+- `androidx.compose.foundation.layout.FlowRow`
+- `androidx.compose.foundation.layout.PaddingValues`
+- `androidx.compose.foundation.layout.Row`
+- `androidx.compose.foundation.layout.RowScope`
+- `androidx.compose.foundation.layout.Spacer`
+- `androidx.compose.foundation.layout.WindowInsets`
+- `androidx.compose.foundation.layout.asPaddingValues`
+- `androidx.compose.foundation.layout.displayCutout`
+- `androidx.compose.foundation.layout.fillMaxSize`
+- `androidx.compose.foundation.layout.fillMaxWidth`
+- `androidx.compose.foundation.layout.height`
+- `androidx.compose.foundation.layout.heightIn`
+- `androidx.compose.foundation.layout.navigationBarsPadding`
+- `androidx.compose.foundation.layout.offset`
+- `androidx.compose.foundation.layout.padding`
+- `androidx.compose.foundation.layout.size`
+- `androidx.compose.foundation.layout.width`
+- `androidx.compose.foundation.layout.widthIn`
+- `androidx.compose.foundation.layout.wrapContentWidth`
+- `androidx.compose.foundation.lazy.LazyColumn`
+- `androidx.compose.foundation.lazy.LazyRow`
+- `androidx.compose.foundation.lazy.items`
+- `androidx.compose.foundation.lazy.rememberLazyListState`
+- `androidx.compose.foundation.rememberScrollState`
+- `androidx.compose.foundation.selection.selectable`
+- `androidx.compose.foundation.shape.CircleShape`
+- `androidx.compose.foundation.shape.RoundedCornerShape`
+- `androidx.compose.foundation.text.KeyboardActions`
+- `androidx.compose.foundation.text.KeyboardOptions`
+- `androidx.compose.foundation.verticalScroll`
+- `androidx.compose.runtime.*`
+- `androidx.compose.runtime.Composable`
+- `androidx.compose.runtime.CompositionLocalProvider`
+- `androidx.compose.runtime.DisposableEffect`
+- `androidx.compose.runtime.Immutable`
+- `androidx.compose.runtime.LaunchedEffect`
+- `androidx.compose.runtime.Stable`
+- `androidx.compose.runtime.State`
+- `androidx.compose.runtime.collectAsState`
+- `androidx.compose.runtime.derivedStateOf`
+- `androidx.compose.runtime.getValue`
+- `androidx.compose.runtime.mutableFloatStateOf`
+- `androidx.compose.runtime.mutableIntStateOf`
+- `androidx.compose.runtime.mutableLongStateOf`
+- `androidx.compose.runtime.mutableStateOf`
+- `androidx.compose.runtime.produceState`
+- `androidx.compose.runtime.remember`
+- `androidx.compose.runtime.rememberCoroutineScope`
+- `androidx.compose.runtime.rememberUpdatedState`
+- `androidx.compose.runtime.saveable.rememberSaveable`
+- `androidx.compose.runtime.setValue`
+- `androidx.compose.runtime.snapshotFlow`
+- `androidx.compose.runtime.snapshots.Snapshot`
+- `androidx.compose.runtime.staticCompositionLocalOf`
+- `androidx.compose.runtime.withFrameNanos`
+- `androidx.compose.ui.Alignment`
+- `androidx.compose.ui.Modifier`
+- `androidx.compose.ui.draw.alpha`
+- `androidx.compose.ui.draw.clip`
+- `androidx.compose.ui.draw.clipToBounds`
+- `androidx.compose.ui.draw.drawBehind`
+- `androidx.compose.ui.draw.drawWithCache`
+- `androidx.compose.ui.focus.FocusRequester`
+- `androidx.compose.ui.focus.focusRequester`
+- `androidx.compose.ui.graphics.Brush`
+- `androidx.compose.ui.graphics.Color`
+- `androidx.compose.ui.graphics.RectangleShape`
+- `androidx.compose.ui.graphics.Shape`
+- `androidx.compose.ui.graphics.graphicsLayer`
+- `androidx.compose.ui.graphics.painter.Painter`
+- `androidx.compose.ui.graphics.toArgb`
+- `androidx.compose.ui.graphics.vector.ImageVector`
+- `androidx.compose.ui.hapticfeedback.HapticFeedbackType`
+- `androidx.compose.ui.input.pointer.pointerInput`
+- `androidx.compose.ui.input.pointer.util.VelocityTracker`
+- `androidx.compose.ui.input.pointer.util.addPointerInputChange`
+- `androidx.compose.ui.layout.layout`
+- `androidx.compose.ui.layout.onSizeChanged`
+- `androidx.compose.ui.platform.LocalContext`
+- `androidx.compose.ui.platform.LocalDensity`
+- `androidx.compose.ui.platform.LocalFocusManager`
+- `androidx.compose.ui.platform.LocalHapticFeedback`
+- `androidx.compose.ui.platform.LocalLayoutDirection`
+- `androidx.compose.ui.platform.LocalWindowInfo`
+- `androidx.compose.ui.res.painterResource`
+- `androidx.compose.ui.res.pluralStringResource`
+- `androidx.compose.ui.res.stringResource`
+- `androidx.compose.ui.res.vectorResource`
+- `androidx.compose.ui.semantics.Role`
+- `androidx.compose.ui.semantics.role`
+- `androidx.compose.ui.semantics.semantics`
+- `androidx.compose.ui.semantics.stateDescription`
+- `androidx.compose.ui.semantics.toggleableState`
+- `androidx.compose.ui.state.ToggleableState`
+- `androidx.compose.ui.text.TextStyle`
+- `androidx.compose.ui.text.font.FontWeight`
+- `androidx.compose.ui.text.input.ImeAction`
+- `androidx.compose.ui.text.input.KeyboardType`
+- `androidx.compose.ui.text.style.TextAlign`
+- `androidx.compose.ui.text.style.TextOverflow`
+- `androidx.compose.ui.unit.Dp`
+- `androidx.compose.ui.unit.LayoutDirection`
+- `androidx.compose.ui.unit.constrainHeight`
+- `androidx.compose.ui.unit.constrainWidth`
+- `androidx.compose.ui.unit.dp`
+- `androidx.compose.ui.unit.offset`
+- `androidx.compose.ui.unit.sp`
+- `androidx.compose.ui.window.DialogProperties`
+- `androidx.compose.ui.zIndex`
+
+### AndroidX Media3 (2)
+- `androidx.media3.common.text.Cue`
+- `androidx.media3.common.util.UnstableApi`
+
+### AndroidX Core / Lifecycle / Activity (9)
+- `androidx.activity.compose.BackHandler`
+- `androidx.activity.compose.rememberLauncherForActivityResult`
+- `androidx.activity.result.contract.ActivityResultContracts`
+- `androidx.annotation.DrawableRes`
+- `androidx.annotation.StringRes`
+- `androidx.core.content.ContextCompat`
+- `androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel`
+- `androidx.lifecycle.compose.LifecycleResumeEffect`
+- `androidx.lifecycle.compose.collectAsStateWithLifecycle`
+
+### Kotlinx (Coroutines / Collections) (11)
+- `kotlinx.coroutines.CoroutineScope`
+- `kotlinx.coroutines.Dispatchers`
+- `kotlinx.coroutines.SupervisorJob`
+- `kotlinx.coroutines.delay`
+- `kotlinx.coroutines.flow.StateFlow`
+- `kotlinx.coroutines.flow.distinctUntilChanged`
+- `kotlinx.coroutines.flow.drop`
+- `kotlinx.coroutines.flow.filterNotNull`
+- `kotlinx.coroutines.flow.first`
+- `kotlinx.coroutines.launch`
+- `kotlinx.coroutines.withContext`
+
+### Kotlin Standard Library (5)
+- `kotlin.math.abs`
+- `kotlin.math.floor`
+- `kotlin.math.max`
+- `kotlin.math.min`
+- `kotlin.math.roundToInt`
+
+### Android Framework SDK (9)
+- `android.Manifest`
+- `android.content.Context`
+- `android.content.Intent`
+- `android.content.pm.PackageManager`
+- `android.net.Uri`
+- `android.os.Build`
+- `android.provider.Settings`
+- `android.text.format.Formatter`
+- `android.widget.Toast`
+
+### Java Standard Library (5)
+- `java.math.BigDecimal`
+- `java.math.RoundingMode`
+- `java.text.DecimalFormat`
+- `java.text.NumberFormat`
+- `java.util.Locale`
+
+## 2. Optional Hook Cleanup (`SponsorBlock` Parameters)
+
+No SponsorBlock source files were included in this archive. However, the following upstream player overlay/settings files accept SponsorBlock callback/segment parameters or reference scrim colors you can strip or replace with no-ops when porting:
+
+- `MediaSeekBar.kt`
+- `PlayerControlActions.kt`
+- `PlayerControlsOverlay.kt`
+- `PlayerControlsUiState.kt`
+- `PlayerScrimColors.kt`
+- `PlayerSeekbarRow.kt`
+- `PlayerSettingsMainPage.kt`
+- `PlayerSettingsSheet.kt`
+- `VideoPlayerTopBar.kt`
+
+## 3. Suggested Refactor Checklist for OneCraft
+
+1. **Package & Resource Refactor:** Replace `package io.github.aedev.flow...` with your `com.tanmaydatta.onecraft...` packages and wire `R` imports to OneCraft's resources (string/drawable names are unchanged from upstream so you can define or remap them directly).
+2. **State & Data Bridges:** Provide lightweight adapters for upstream references that are not packaged here (such as `PlayerPreferences`, `EnhancedPlayerState`, `MediaCacheUsage`, `DownloadLocation`, `Video`, `PlayerResponse.StreamingData.Format`, and `SettingsPage` DSL helpers).
+3. **Player Settings Side-Drawer:** `PlayerSettingsSheet.kt` hosts `PlayerSettingsMainPage.kt`, `PlayerSettingsPages.kt`, `SubtitleCustomizer.kt`, `SubtitleTimingCard.kt`, `EqQuickPanel.kt`, and `MediaSleepTimerSheet.kt`.
+4. **Download Sheets:** `MediaDownloadSheetCompact.kt` (Compact) and `MediaDownloadSheet.kt` (Classic) share `DownloadSheetFrame.kt`, `DownloadSheetChoices.kt`, `DownloadChoiceTile.kt`, `DownloadDropdownRow.kt`, `DownloadSmoothFormats.kt`, `DownloadStreamHelpers.kt`, and `DownloadSubtitleChoice.kt`.
+5. **Downloads & Storage Settings:** `DownloadSettingsScreen.kt` composes `DownloadCacheSection.kt`, `DownloadCacheCustomSizeDialog.kt`, `CacheSizeInput.kt`, `DownloadLocationDialog.kt`, `DownloadSettingsLabels.kt`, and `SettingsControlRows.kt`.
+6. **Top Bar Cast Button:** `VideoPlayerTopBar.kt` references `PlayOnButton` (upstream cast button); swap this for your own Cast button or omit it when wiring OneCraft.
+7. **Internal `io.github.aedev.flow.*` Symbols Referenced (Not Bundled):**
+   - `io.github.aedev.flow.data.audio.eq.BuiltInEqPresets`
+   - `io.github.aedev.flow.data.audio.eq.EqFilterType`
+   - `io.github.aedev.flow.data.audio.eq.EqLimits`
+   - `io.github.aedev.flow.data.audio.eq.EqMode`
+   - `io.github.aedev.flow.data.audio.eq.EqState`
+   - `io.github.aedev.flow.data.audio.eq.GraphicEq`
+   - `io.github.aedev.flow.data.audio.eq.isEdited`
+   - `io.github.aedev.flow.data.audio.eq.userPreset`
+   - `io.github.aedev.flow.data.local.AppFontPreferences`
+   - `io.github.aedev.flow.data.local.AutoDownloadMode`
+   - `io.github.aedev.flow.data.local.DEFAULT_SPHERICAL_DRAG_SPEED`
+   - `io.github.aedev.flow.data.local.DownloadDialogStyle`
+   - `io.github.aedev.flow.data.local.IdleProgressBar`
+   - `io.github.aedev.flow.data.local.ImportedFont`
+   - `io.github.aedev.flow.data.local.MAX_CONCURRENT_DOWNLOADS`
+   - `io.github.aedev.flow.data.local.MAX_DOWNLOAD_THREADS`
+   - `io.github.aedev.flow.data.local.MediaCacheSizes`
+   - `io.github.aedev.flow.data.local.MusicAudioQuality`
+   - `io.github.aedev.flow.data.local.PlayerOverlayPreferences`
+   - `io.github.aedev.flow.data.local.PlayerPreferences`
+   - `io.github.aedev.flow.data.local.SPHERICAL_DRAG_SPEEDS`
+   - `io.github.aedev.flow.data.local.ScrubPreviewStyle`
+   - `io.github.aedev.flow.data.local.SeekBarDrag`
+   - `io.github.aedev.flow.data.local.VideoCodec`
+   - `io.github.aedev.flow.data.local.VideoQuality`
+   - `io.github.aedev.flow.data.model.SponsorBlockSegment`
+   - `io.github.aedev.flow.data.model.Video`
+   - `io.github.aedev.flow.data.repository.MediaCacheType`
+   - `io.github.aedev.flow.data.repository.MediaCacheUsage`
+   - `io.github.aedev.flow.data.video.DownloadStreamPolicy`
+   - `io.github.aedev.flow.data.video.downloader.request.DownloadSubtitle`
+   - `io.github.aedev.flow.data.video.downloader.work.RetagStatus`
+   - `io.github.aedev.flow.data.video.playsSmoothlyHere`
+   - `io.github.aedev.flow.data.video.storage.DownloadFiles`
+   - `io.github.aedev.flow.data.video.storage.DownloadLocation`
+   - `io.github.aedev.flow.data.video.storage.StorageAccess`
+   - `io.github.aedev.flow.innertube.models.response.PlayerResponse`
+   - `io.github.aedev.flow.innertube.models.response.PlayerResponse.StreamingData.Format`
+   - `io.github.aedev.flow.innertube.models.response.VideoChapter`
+   - `io.github.aedev.flow.innertube.models.response.VideoHeatmap`
+   - `io.github.aedev.flow.player.AudioTrackOption`
+   - `io.github.aedev.flow.player.EnhancedPlayerManager`
+   - `io.github.aedev.flow.player.EnhancedPlayerState`
+   - `io.github.aedev.flow.player.QualityOption`
+   - `io.github.aedev.flow.player.SleepTimerManager`
+   - `io.github.aedev.flow.player.SubtitleOption`
+   - `io.github.aedev.flow.player.live.LiveEdgePolicy`
+   - `io.github.aedev.flow.player.quality.QualityManager`
+   - `io.github.aedev.flow.player.state.SubtitleOption`
+   - `io.github.aedev.flow.player.state.SubtitleOrigin`
+   - `io.github.aedev.flow.player.stats.PlayerStatLine`
+   - `io.github.aedev.flow.player.stream.CaptionTrackResolver`
+   - `io.github.aedev.flow.player.stream.StoryboardLevel`
+   - `io.github.aedev.flow.player.stream.StoryboardSpec`
+   - `io.github.aedev.flow.player.stream.VideoCodecUtils`
+   - `io.github.aedev.flow.ui.components.equalizer.equalizerSummary`
+   - `io.github.aedev.flow.ui.components.layout.navigation.LocalMediaNavigator`
+   - `io.github.aedev.flow.ui.components.settings.SettingsDestination`
+   - `io.github.aedev.flow.ui.components.settings.SettingsListScope`
+   - `io.github.aedev.flow.ui.components.settings.SettingsPage`
+   - `io.github.aedev.flow.ui.components.settings.SettingsTarget`
+   - `io.github.aedev.flow.ui.components.settings.choice`
+   - `io.github.aedev.flow.ui.components.settings.info`
+   - `io.github.aedev.flow.ui.components.settings.nav`
+   - `io.github.aedev.flow.ui.components.settings.slider`
+   - `io.github.aedev.flow.ui.components.settings.switch`
+   - `io.github.aedev.flow.ui.components.settings.toggleGroup`
+   - `io.github.aedev.flow.ui.components.shared.FlowBadgedTitle`
+   - `io.github.aedev.flow.ui.components.shared.FlowChoice`
+   - `io.github.aedev.flow.ui.components.shared.FlowColorPickerDialog`
+   - `io.github.aedev.flow.ui.components.shared.FlowColorSwatch`
+   - `io.github.aedev.flow.ui.components.shared.FlowColorSwatchDefaults`
+   - `io.github.aedev.flow.ui.components.shared.FlowFilterChip`
+   - `io.github.aedev.flow.ui.components.shared.FlowLoadingIndicator`
+   - `io.github.aedev.flow.ui.components.shared.FlowNavRow`
+   - `io.github.aedev.flow.ui.components.shared.FlowRowGroup`
+   - `io.github.aedev.flow.ui.components.shared.FlowSectionHeader`
+   - `io.github.aedev.flow.ui.components.shared.FlowSelectionRow`
+   - `io.github.aedev.flow.ui.components.shared.FlowSwitchRow`
+   - `io.github.aedev.flow.ui.components.shared.FlowToggleOption`
+   - `io.github.aedev.flow.ui.components.shared.MediaQualitySelectorContent`
+   - `io.github.aedev.flow.ui.components.shared.MediaQualitySelectorOption`
+   - `io.github.aedev.flow.ui.components.shared.MediaSeekBarRowHeight`
+   - `io.github.aedev.flow.ui.components.shared.approxDownloadSizeLabel`
+   - `io.github.aedev.flow.ui.components.shared.audioTrackFallbackLabel`
+   - `io.github.aedev.flow.ui.components.shared.card.rememberKnownCardTitle`
+   - `io.github.aedev.flow.ui.components.shared.defaultSheetExpandedHeight`
+   - `io.github.aedev.flow.ui.components.shared.dpadVerticalFocusExit`
+   - `io.github.aedev.flow.ui.components.shared.flowRowGroupShape`
+   - `io.github.aedev.flow.ui.components.shared.playbackSpeedLabel`
+   - `io.github.aedev.flow.ui.components.shared.pressScale`
+   - `io.github.aedev.flow.ui.components.shared.quickactions.QuickActionsDefaults`
+   - `io.github.aedev.flow.ui.components.shared.quickactions.QuickActionsHeader`
+   - `io.github.aedev.flow.ui.components.shared.quickactions.QuickActionsSheet`
+   - `io.github.aedev.flow.ui.components.shared.quickactions.QuickActionsSheetController`
+   - `io.github.aedev.flow.ui.components.shared.rememberFlowBottomSheetState`
+   - `io.github.aedev.flow.ui.screens.equalizer.EqualizerViewModel`
+   - `io.github.aedev.flow.ui.screens.playon.PlayOnButton`
+   - `io.github.aedev.flow.ui.screens.settings.index.DestinationIndex`
+   - `io.github.aedev.flow.ui.screens.settings.index.DownloadsIndex`
+   - `io.github.aedev.flow.ui.screens.settings.quality.MusicQualities`
+   - `io.github.aedev.flow.ui.screens.settings.quality.VideoQualities`
+   - `io.github.aedev.flow.ui.screens.settings.quality.codecLabel`
+   - `io.github.aedev.flow.ui.screens.settings.quality.musicQualityLabel`
+   - `io.github.aedev.flow.ui.screens.settings.quality.videoQualityLabel`
+   - `io.github.aedev.flow.ui.theme.PlayerLiveIndicator`
+   - `io.github.aedev.flow.ui.theme.PlayerScrim`
+   - `io.github.aedev.flow.ui.theme.PlayerScrimAffordance`
+   - `io.github.aedev.flow.ui.theme.PlayerScrimContent`
+   - `io.github.aedev.flow.ui.theme.PlayerScrimContentDisabled`
+   - `io.github.aedev.flow.ui.theme.PlayerScrimContentSecondary`
+   - `io.github.aedev.flow.ui.theme.PlayerScrimPanel`
+   - `io.github.aedev.flow.ui.theme.SubtitleBackgroundSwatches`
+   - `io.github.aedev.flow.ui.theme.SubtitleEdgeSwatches`
+   - `io.github.aedev.flow.ui.theme.SubtitleTextSwatches`
+   - `io.github.aedev.flow.ui.utils.flowWindowDpSize`
+   - `io.github.aedev.flow.ui.utils.rememberDocumentPickerAvailable`
+   - `io.github.aedev.flow.utils.foldForSearch`
+   - `io.github.aedev.flow.utils.formatDuration`
+   - `io.github.aedev.flow.utils.formatDurationMillis`
+   - `io.github.aedev.flow.utils.formatMultiplierLabel`

@@ -15,10 +15,14 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.media.AudioManager
+import android.media.audiofx.AudioEffect
 import android.net.Uri
 import android.provider.Settings
 import android.view.LayoutInflater
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -168,12 +172,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
@@ -181,6 +188,7 @@ import com.tanmaydatta.onecraft.R
 import com.tanmaydatta.onecraft.data.local.SmartMetadataCacheEntity
 import com.tanmaydatta.onecraft.data.model.LyricLine
 import com.tanmaydatta.onecraft.data.model.MediaTrack
+import com.tanmaydatta.onecraft.data.settings.AppSettings
 import com.tanmaydatta.onecraft.metadata.LyricsUiState
 import com.tanmaydatta.onecraft.metadata.SmartTitleCleaner
 import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
@@ -193,8 +201,9 @@ import com.tanmaydatta.onecraft.ui.component.rememberSizedImageRequest
 import com.tanmaydatta.onecraft.ui.component.rememberVideoFrameImageRequest
 import com.tanmaydatta.onecraft.ui.screens.VideoAspectRatioMode
 import com.tanmaydatta.onecraft.ui.screens.VideoChapterItem
-import com.tanmaydatta.onecraft.ui.screens.buildChaptersForVideo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 import kotlin.math.abs
@@ -307,12 +316,59 @@ fun OpenTuneVideoPlayerView(
     var settingsPage by remember { mutableStateOf<VideoSettingsSheetPage?>(null) }
     var showMoreVideos by remember { mutableStateOf(false) }
     var showDescriptionSheet by remember { mutableStateOf(false) }
+    var showFileInfoSheet by remember { mutableStateOf(false) }
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+    var showDrawerSettings by remember { mutableStateOf(false) }
+    var captionSize by remember { mutableStateOf(DrawerCaptionSize.MEDIUM) }
+    var captionDarkBg by rememberSaveable { mutableStateOf(true) }
     var activeSleepTimer by rememberSaveable { mutableStateOf(VideoSleepTimerOption.OFF) }
     var sleepRemainingSec by remember { mutableIntStateOf(0) }
+    var statusHudLabel by remember { mutableStateOf<String?>(null) }
+    val playbackSettings by AppSettings.playback.collectAsState()
+    val subtitlePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { pickedUri ->
+        if (pickedUri != null && player != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    pickedUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            runCatching {
+                val currentItem = player.currentMediaItem
+                if (currentItem != null) {
+                    val lastSeg = pickedUri.lastPathSegment.orEmpty().lowercase(Locale.US)
+                    val mime = when {
+                        lastSeg.endsWith(".vtt") -> MimeTypes.TEXT_VTT
+                        lastSeg.endsWith(".ass") || lastSeg.endsWith(".ssa") -> MimeTypes.TEXT_SSA
+                        else -> MimeTypes.APPLICATION_SUBRIP
+                    }
+                    val subConfig = MediaItem.SubtitleConfiguration.Builder(pickedUri)
+                        .setMimeType(mime)
+                        .setLanguage("en")
+                        .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                        .build()
+                    val pos = player.currentPosition
+                    val wasPlaying = player.playWhenReady
+                    val updatedItem = currentItem.buildUpon()
+                        .setSubtitleConfigurations(listOf(subConfig))
+                        .build()
+                    player.setMediaItem(updatedItem, pos)
+                    player.prepare()
+                    player.playWhenReady = wasPlaying
+                    showCaptionsOverlay = true
+                    statusHudLabel = "Subtitles loaded"
+                }
+            }.onFailure {
+                statusHudLabel = "Could not load subtitle file"
+            }
+        }
+    }
 
     var isScrubbing by remember { mutableStateOf(false) }
     var interactionTick by remember { mutableIntStateOf(0) }
-    var statusHudLabel by remember { mutableStateOf<String?>(null) }
     var forcePortrait by remember { mutableStateOf(false) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
@@ -339,11 +395,15 @@ fun OpenTuneVideoPlayerView(
     val latestSleepTimer by rememberUpdatedState(activeSleepTimer)
     val loopVideo = playbackState.repeatMode == Player.REPEAT_MODE_ONE
 
-    val chapters = remember(track.id, playbackState.durationMs, track.durationMs) {
-        buildChaptersForVideo(playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs)
+    val displayTitle = remember(track.title) { formatVideoDisplayTitle(track.title) }
+    val folderLabel = remember(track) { extractFolderDisplayName(track) }
+    var chapters by remember(track.id) { mutableStateOf<List<VideoChapterItem>>(emptyList()) }
+    LaunchedEffect(track.id, track.uriString) {
+        chapters = withContext(Dispatchers.IO) { resolveRealVideoChapters(context, track) }
     }
     val activeChapter = remember(chapters, playbackState.positionMs) {
-        chapters.lastOrNull { playbackState.positionMs >= it.startMs } ?: chapters.first()
+        if (chapters.isEmpty()) null
+        else chapters.lastOrNull { playbackState.positionMs >= it.startMs } ?: chapters.first()
     }
     val otherVideos = remember(allVideos, track.id) { allVideos.filter { it.id != track.id } }
     val nextSuggestedVideo = remember(allVideos, track.id) {
@@ -481,7 +541,9 @@ fun OpenTuneVideoPlayerView(
 
     BackHandler {
         when {
+            showDrawerSettings -> showDrawerSettings = false
             settingsPage != null -> settingsPage = null
+            showFileInfoSheet -> showFileInfoSheet = false
             showDescriptionSheet -> showDescriptionSheet = false
             showMoreVideos -> showMoreVideos = false
             isScreenLocked -> { showUnlockPrompt = true; unlockPromptTick++ }
@@ -537,10 +599,11 @@ fun OpenTuneVideoPlayerView(
     val edgeGuardPx = with(density) { 48.dp.toPx() }
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
+    val surfaceBg = if (isFullScreen || isInPipMode) Color.Black else MaterialTheme.colorScheme.background
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(YouTubeOledBg)
+            .background(surfaceBg)
             .testTag("video_player_screen")
     ) {
         val viewportWidth = maxWidth
@@ -722,7 +785,7 @@ fun OpenTuneVideoPlayerView(
                     if (activeSubtitleText.isNotBlank()) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
-                            color = Color.Black.copy(alpha = 0.78f),
+                            color = if (captionDarkBg) Color.Black.copy(alpha = 0.80f) else Color.Transparent,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(start = 16.dp, end = 16.dp, bottom = if (controlsVisible) 58.dp else 14.dp)
@@ -730,7 +793,9 @@ fun OpenTuneVideoPlayerView(
                         ) {
                             Text(
                                 text = activeSubtitleText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = if (isEffectivelyFullScreen) 15.sp else 12.sp),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = if (isEffectivelyFullScreen) captionSize.scaleSp.sp else (captionSize.scaleSp - 2f).coerceAtLeast(11f).sp
+                                ),
                                 fontWeight = FontWeight.Medium,
                                 color = Color.White,
                                 textAlign = TextAlign.Center,
@@ -829,38 +894,13 @@ fun OpenTuneVideoPlayerView(
 
                                     if (isEffectivelyFullScreen) {
                                         Column(modifier = Modifier.weight(1f)) {
-                                            Text(track.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("video_player_title"))
-                                            Text("${cleanArtistLabel(track)} • $qualityLabel • $codecBitrateLabel", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.74f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(displayTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag("video_player_title"))
+                                            if (folderLabel.isNotBlank()) {
+                                                Text(folderLabel, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.76f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
                                         }
                                     } else {
                                         Spacer(modifier = Modifier.weight(1f))
-                                    }
-
-                                    VideoTopAutoplayToggle(
-                                        checked = autoplayEnabled,
-                                        onCheckedChange = { enabled ->
-                                            autoplayEnabled = enabled; interactionTick++
-                                            statusHudLabel = if (enabled) "Autoplay is on" else "Autoplay is off"
-                                        }
-                                    )
-
-                                    IconButton(
-                                        onClick = {
-                                            interactionTick++
-                                            showCaptionsOverlay = !showCaptionsOverlay
-                                            if (!showCaptionsOverlay) applyCaptionSelection(player, null)
-                                            else if (captionOptions.isNotEmpty() && activeCaption == null) applyCaptionSelection(player, captionOptions.first())
-                                            playerTracksVersion++
-                                            statusHudLabel = if (showCaptionsOverlay) "Captions on" else "Captions off"
-                                        },
-                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("video_player_cc_btn")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (showCaptionsOverlay) Icons.Rounded.ClosedCaption else Icons.Outlined.ClosedCaption,
-                                            contentDescription = "Captions",
-                                            tint = if (showCaptionsOverlay) Color.White else Color.White.copy(alpha = 0.65f),
-                                            modifier = Modifier.size(22.dp)
-                                        )
                                     }
 
                                     IconButton(
@@ -871,7 +911,24 @@ fun OpenTuneVideoPlayerView(
                                     }
 
                                     IconButton(
-                                        onClick = { interactionTick++; settingsPage = VideoSettingsSheetPage.MAIN },
+                                        onClick = {
+                                            interactionTick++
+                                            val next = VideoSleepTimerOption.entries[(VideoSleepTimerOption.entries.indexOf(activeSleepTimer) + 1) % VideoSleepTimerOption.entries.size]
+                                            activeSleepTimer = next
+                                            statusHudLabel = if (next == VideoSleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${next.label}"
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize().testTag("video_player_sleep_btn")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Bedtime,
+                                            contentDescription = "Sleep timer",
+                                            tint = if (activeSleepTimer != VideoSleepTimerOption.OFF) MaterialTheme.colorScheme.primary else Color.White,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+
+                                    IconButton(
+                                        onClick = { interactionTick++; showDrawerSettings = true },
                                         modifier = Modifier.minimumInteractiveComponentSize().testTag("video_player_settings_btn")
                                     ) {
                                         Icon(Icons.Rounded.Settings, contentDescription = "Video settings", tint = Color.White, modifier = Modifier.size(21.dp))
@@ -923,37 +980,65 @@ fun OpenTuneVideoPlayerView(
 
                                 Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
                                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "${formatDuration(playbackState.positionMs)} / ${formatDuration(playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.14f))
-                                                .clickable { interactionTick++; showDescriptionSheet = true }
-                                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                                                .testTag("video_active_chapter_pill"),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        IconButton(
+                                            onClick = {
+                                                interactionTick++
+                                                showCaptionsOverlay = !showCaptionsOverlay
+                                                if (!showCaptionsOverlay) applyCaptionSelection(player, null)
+                                                else if (captionOptions.isNotEmpty() && activeCaption == null) applyCaptionSelection(player, captionOptions.first())
+                                                playerTracksVersion++
+                                                statusHudLabel = if (showCaptionsOverlay) "Captions on" else "Captions off"
+                                            },
+                                            modifier = Modifier.minimumInteractiveComponentSize().testTag("video_player_cc_btn")
                                         ) {
-                                            Text(activeChapter.title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open chapters", tint = Color.White, modifier = Modifier.size(14.dp))
+                                            Icon(
+                                                imageVector = if (showCaptionsOverlay) Icons.Rounded.ClosedCaption else Icons.Outlined.ClosedCaption,
+                                                contentDescription = "Captions",
+                                                tint = if (showCaptionsOverlay) Color.White else Color.White.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.Black.copy(alpha = 0.50f),
+                                        ) {
+                                            Text(
+                                                text = "${formatDuration(playbackState.positionMs)} / ${formatDuration(playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = Color.White,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                        if (activeChapter != null) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(Color.White.copy(alpha = 0.14f))
+                                                    .clickable { interactionTick++; showDescriptionSheet = true }
+                                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    .testTag("video_active_chapter_pill"),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(activeChapter.title, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Open chapters", tint = Color.White, modifier = Modifier.size(14.dp))
+                                            }
                                         }
                                         Spacer(modifier = Modifier.weight(1f))
-                                        if (isEffectivelyFullScreen && otherVideos.isNotEmpty()) {
+                                        if (qualityLabel != "Auto") {
                                             Surface(
-                                                shape = CircleShape,
-                                                color = YouTubeOverlayPillBg,
-                                                modifier = Modifier
-                                                    .padding(end = 4.dp)
-                                                    .clip(CircleShape)
-                                                    .clickable { interactionTick++; showMoreVideos = true }
-                                                    .testTag("video_player_more_videos_pill")
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = Color.White.copy(alpha = 0.16f),
+                                                modifier = Modifier.padding(end = 6.dp)
                                             ) {
-                                                Text("More videos", style = MaterialTheme.typography.labelSmall, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                                Text(
+                                                    text = qualityLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
                                             }
                                         }
                                         IconButton(
@@ -991,7 +1076,7 @@ fun OpenTuneVideoPlayerView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(YouTubeOledBg)
+                    .background(MaterialTheme.colorScheme.background)
                     .statusBarsPadding()
             ) {
                 videoSurfaceBlock(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
@@ -1000,233 +1085,25 @@ fun OpenTuneVideoPlayerView(
                     modifier = Modifier.weight(1f).fillMaxWidth().navigationBarsPadding(),
                     contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
-                    item(key = "watch_meta") {
-                        var isSubscribed by remember(track.artist) { mutableStateOf(false) }
-                        val handleText = remember(track.artist) {
-                            "@" + cleanArtistLabel(track).replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "OneCraft" }
-                        }
-                        val watchDate = remember(track.dateAdded) {
-                            if (track.dateAdded > 0L) {
-                                java.text.SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(java.util.Date(track.dateAdded))
-                            } else "Offline"
-                        }
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 18.sp, lineHeight = 23.sp),
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF1F1F1),
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.clickable { showDescriptionSheet = true }.testTag("video_player_title")
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable { showDescriptionSheet = true }.testTag("video_player_more_meta_row"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "$handleText • ${if (track.playCount > 0) "${track.playCount} views" else qualityLabel} • $watchDate ",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFAAAAAA),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
-                                )
-                                Text("...more", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFFF1F1F1))
-                            }
-
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                SmartSourceAvatar(
-                                    track = track,
-                                    smartMetadata = null, // Lock real channel avatar from Wikipedia overwrites
-                                    size = 36.dp,
-                                    darkSurface = true
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(cleanArtistLabel(track), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFFF1F1F1), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("$qualityLabel • $codecBitrateLabel", style = MaterialTheme.typography.labelSmall, color = Color(0xFFAAAAAA), maxLines = 1)
-                                }
-                                Surface(
-                                    onClick = {
-                                        isSubscribed = !isSubscribed
-                                        statusHudLabel = if (isSubscribed) "Followed ${cleanArtistLabel(track)} locally" else "Unfollowed"
-                                    },
-                                    shape = CircleShape,
-                                    color = if (isSubscribed) Color(0xFF272727) else Color(0xFFF1F1F1),
-                                    modifier = Modifier.height(36.dp).testTag("video_channel_subscribe_pill")
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = if (isSubscribed) "Subscribed" else "Subscribe",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSubscribed) Color.White else Color.Black
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item(key = "watch_actions") {
-                        var disliked by remember(track.id) { mutableStateOf(false) }
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item("act_like_dislike") {
-                                Surface(shape = CircleShape, color = Color(0xFF272727), modifier = Modifier.height(36.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Row(
-                                            modifier = Modifier
-                                                .clickable { disliked = false; onToggleLike(track) }
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                                .testTag("video_action_like"),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (track.isLiked) Icons.Rounded.ThumbUp else Icons.Outlined.ThumbUp,
-                                                contentDescription = "Like",
-                                                tint = if (track.isLiked) Color(0xFF3EA6FF) else Color.White,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(if (track.isLiked) "Liked" else "Like", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color.White)
-                                        }
-                                        Box(modifier = Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.18f)))
-                                        Box(
-                                            modifier = Modifier
-                                                .clickable {
-                                                    disliked = !disliked
-                                                    if (disliked && track.isLiked) onToggleLike(track)
-                                                }
-                                                .padding(horizontal = 11.dp, vertical = 8.dp)
-                                                .testTag("video_action_dislike"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(if (disliked) "Disliked" else "Dislike", style = MaterialTheme.typography.labelSmall, color = if (disliked) Color(0xFFFF6B6B) else Color(0xFFCCCCCC))
-                                        }
-                                    }
-                                }
-                            }
-                            item("act_download") {
-                                YouTubeActionPill(Icons.Rounded.Download, "Download", onClick = { onDownloadTrack(track) }, testTag = "video_action_download")
-                            }
-                            item("act_audio_mode") {
-                                YouTubeActionPill(Icons.Rounded.Headphones, "Audio Mode", onClick = { onAudioMode(track) }, testTag = "video_action_audio_mode")
-                            }
-                            item("act_share") {
-                                YouTubeActionPill(Icons.Rounded.Share, "Share", onClick = { onShareTrack(track) }, testTag = "video_action_share")
-                            }
-                            item("act_summarise") {
-                                Surface(
-                                    onClick = { showDescriptionSheet = true },
-                                    shape = CircleShape,
-                                    color = Color(0xFF272727),
-                                    modifier = Modifier.height(36.dp).testTag("video_action_summarise")
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                                        Text("✦ Summarise / Chapters", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = Color(0xFF8AB4F8))
-                                    }
-                                }
-                            }
-                            item("act_save") {
-                                YouTubeActionPill(Icons.Rounded.BookmarkBorder, "Save", onClick = { onAddToPlaylist(track) }, testTag = "video_action_save")
-                            }
-                            item("act_more") {
-                                YouTubeActionPill(
-                                    icon = if (loopVideo) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                                    label = if (loopVideo) "Looping" else "•••",
-                                    highlighted = loopVideo,
-                                    onClick = { settingsPage = VideoSettingsSheetPage.MAIN },
-                                    testTag = "video_action_loop"
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(14.dp))
-                    }
-
-                    item(key = "watch_notes_comments_preview") {
-                        var previewPage by remember(track.id) { mutableIntStateOf(0) }
-                        val previewPages = remember(activeChapter, chapters.size, qualityLabel, codecBitrateLabel, track.comment) {
-                            listOf(
-                                "Chapters (${chapters.size})" to "${activeChapter.title} (${formatDuration(activeChapter.startMs)}) • Tap to jump or summarise offline",
-                                "Notes & Comments" to track.comment.ifBlank { "Offline local playback • $qualityLabel $codecBitrateLabel • Tap to open transcript & summary." }
-                            )
-                        }
-                        Surface(
-                            onClick = { showDescriptionSheet = true },
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color(0xFF1E1E1E),
-                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("video_description_preview_card")
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(previewPages[previewPage].first, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color(0xFFF1F1F1), modifier = Modifier.weight(1f))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        previewPages.indices.forEach { dotIdx ->
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(if (dotIdx == previewPage) 7.dp else 5.dp)
-                                                    .clip(CircleShape)
-                                                    .background(if (dotIdx == previewPage) Color.White else Color.White.copy(alpha = 0.35f))
-                                                    .clickable { previewPage = dotIdx }
-                                            )
-                                        }
-                                    }
-                                }
-                                Text(previewPages[previewPage].second, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCCCCCC), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    }
-
-                    item(key = "watch_wikipedia_info") {
-                        VideoWikipediaKnowledgeCard(
-                            track = track,
-                            metadata = currentSmartMetadata,
-                            isHidden = track.id in hiddenWikiTrackIds,
-                            onHideCard = { onHideWikipediaCard(track); statusHudLabel = "Wikipedia info hidden" },
-                            onUnhideCard = { onUnhideWikipediaCard(track) },
-                            onReadFullArticle = { pageUrl -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl))) } },
-                            onRefreshMatch = { customQuery -> onRefreshMetadataMatch(track, customQuery); statusHudLabel = "Refreshing Wikipedia info..." }
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
-
-                    if (otherVideos.isNotEmpty()) {
-                        item(key = "watch_up_next_header") {
-                            Text(
-                                text = "Up Next",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF1F1F1),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                            )
-                        }
-                        items(otherVideos, key = { "watch_next_${it.id}" }) { nextVideo ->
-                            YouTubeStyleVideoCard(
-                                video = nextVideo,
-                                isCurrent = false,
-                                smartMetadata = smartMetadataMap[nextVideo.id],
-                                onClick = { onSelectVideo(nextVideo) },
-                                onConvertOrExtract = { onAudioMode(nextVideo) },
-                                onShare = { onShareTrack(nextVideo) },
-                                onDelete = { onDeleteTrack(nextVideo) },
-                                onFetchEmbedPoster = { onFetchEmbedPoster(nextVideo) },
-                                darkSurface = true,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
+                    localVideoWatchItems(
+                        track = track,
+                        displayTitle = displayTitle,
+                        resolutionLabel = qualityLabel,
+                        codecLabel = codecBitrateLabel,
+                        durationMs = playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                        otherVideos = otherVideos,
+                        realChapters = chapters,
+                        captionsEnabled = showCaptionsOverlay && (activeCaption != null || liveCueText.isNotBlank()),
+                        onAudioMode = { onAudioMode(track) },
+                        onPickSubtitles = { subtitlePickerLauncher.launch(arrayOf("*/*")) },
+                        onShare = { onShareTrack(track) },
+                        onOpenFileInfo = { showFileInfoSheet = true },
+                        onAddToPlaylist = { onAddToPlaylist(track) },
+                        onRequestRename = { showRenameDialog = true },
+                        onRequestDelete = { showDeleteDialog = true },
+                        onSeekTo = { targetMs -> onSeekTo(targetMs); statusHudLabel = "Jumped to ${formatDuration(targetMs)}" },
+                        onSelectVideo = onSelectVideo,
+                    )
                 }
             }
         }
@@ -1246,55 +1123,124 @@ fun OpenTuneVideoPlayerView(
             )
         }
 
-        VideoSettingsModalSheet(
-            page = settingsPage,
-            qualityLabel = qualityLabel,
-            selectedQualityPreset = selectedQualityPreset,
-            aspectRatioMode = aspectRatioMode,
+        if (showFileInfoSheet) {
+            LocalVideoFileInfoSheet(
+                track = track,
+                resolutionLabel = qualityLabel,
+                codecLabel = codecBitrateLabel,
+                durationMs = playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                onDismiss = { showFileInfoSheet = false },
+            )
+        }
+
+        if (showRenameDialog) {
+            LocalVideoRenameDialog(
+                currentTitle = displayTitle,
+                onConfirm = { newName ->
+                    val renamed = runCatching {
+                        val file = when {
+                            track.uriString.startsWith("file://") -> Uri.parse(track.uriString).path?.let { File(it) }
+                            File(track.uriString).exists() -> File(track.uriString)
+                            else -> null
+                        }
+                        if (file != null && file.exists()) {
+                            val ext = file.extension.takeIf { it.isNotBlank() }?.let { ".$it" }.orEmpty()
+                            val dest = File(file.parentFile, "$newName$ext")
+                            file.renameTo(dest)
+                        } else false
+                    }.getOrDefault(false)
+                    statusHudLabel = if (renamed) "Renamed to $newName" else "Rename unavailable for this storage URI"
+                },
+                onDismiss = { showRenameDialog = false },
+            )
+        }
+
+        if (showDeleteDialog) {
+            LocalVideoDeleteDialog(
+                displayTitle = displayTitle,
+                onConfirm = { onDeleteTrack(track) },
+                onDismiss = { showDeleteDialog = false },
+            )
+        }
+
+        PlayerSettingsSideDrawer(
+            visible = showDrawerSettings,
             playbackSpeed = playbackState.playbackSpeed,
-            captionsLabel = captionsLabel,
-            captionOptions = captionOptions,
-            audioTrackLabel = audioTrackLabel,
-            audioOptions = audioOptions,
             loopVideo = loopVideo,
-            ambientMode = ambientModeEnabled,
-            stableVolume = stableVolumeEnabled,
+            autoplayNext = autoplayEnabled,
+            audioTracks = audioOptions.map { DrawerTrackOption(it.id, it.label, it.isSelected) },
+            captionsEnabled = showCaptionsOverlay && (activeCaption != null || liveCueText.isNotBlank()),
+            captionSize = captionSize,
+            captionHighContrastBg = captionDarkBg,
             sleepTimerLabel = sleepTimerLabel,
-            activeSleepTimer = activeSleepTimer,
-            onNavigate = { settingsPage = it },
-            onSelectQualityPreset = { preset ->
-                selectedQualityPreset = preset
-                applyQualityPreset(player, preset)
-                playerTracksVersion++
-                statusHudLabel = "Quality: ${preset.label}"
+            sleepTimerOptions = VideoSleepTimerOption.entries.map { it.label },
+            selectedSleepTimerLabel = activeSleepTimer.label,
+            skipSilenceEnabled = playbackSettings.skipSilence,
+            normalizeVolumeEnabled = stableVolumeEnabled,
+            statsSummary = buildStatsForNerdsText(
+                resolutionLabel = qualityLabel,
+                codecLabel = codecBitrateLabel,
+                containerLabel = extractContainerLabel(track),
+                positionMs = playbackState.positionMs,
+                durationMs = playbackState.durationMs.takeIf { it > 0L } ?: track.durationMs,
+                sizeBytes = track.sizeBytes,
+                speed = playbackState.playbackSpeed,
+            ),
+            onSelectSpeed = { speed ->
+                onSetSpeed(speed)
+                statusHudLabel = "Speed ${formatYouTubeSpeed(speed)}"
             },
-            onSelectAspectRatio = { mode -> aspectRatioMode = mode; statusHudLabel = mode.label },
-            onSelectSpeed = { speed -> onSetSpeed(speed); statusHudLabel = "Speed ${formatYouTubeSpeed(speed)}" },
-            onSelectCaption = { opt ->
-                showCaptionsOverlay = opt != null
-                applyCaptionSelection(player, opt)
-                playerTracksVersion++
-                statusHudLabel = if (opt == null) "Captions off" else "Captions: ${opt.label}"
-            },
-            onSelectAudioTrack = { opt ->
-                applyAudioTrackSelection(player, opt)
-                playerTracksVersion++
-                statusHudLabel = "Audio: ${opt.label}"
-            },
-            onLockScreen = {
-                isScreenLocked = true; controlsVisible = false; showUnlockPrompt = true; unlockPromptTick++
-            },
-            onToggleLoopVideo = { enabled ->
+            onToggleLoop = { enabled ->
                 onSetRepeatMode(if (enabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF)
                 statusHudLabel = if (enabled) "Loop video on" else "Loop video off"
             },
-            onToggleAmbientMode = { enabled -> ambientModeEnabled = enabled; statusHudLabel = if (enabled) "Ambient mode on" else "Ambient mode off" },
-            onToggleStableVolume = { enabled -> stableVolumeEnabled = enabled; statusHudLabel = if (enabled) "Stable volume on" else "Stable volume off" },
-            onSelectSleepTimer = { option ->
-                activeSleepTimer = option
-                statusHudLabel = if (option == VideoSleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${option.label}"
+            onToggleAutoplay = { enabled ->
+                autoplayEnabled = enabled
+                statusHudLabel = if (enabled) "Autoplay on" else "Autoplay off"
             },
-            onDismiss = { settingsPage = null; interactionTick++ }
+            onSelectAudioTrack = { opt ->
+                audioOptions.firstOrNull { it.id == opt.id }?.let { applyAudioTrackSelection(player, it) }
+                playerTracksVersion++
+                statusHudLabel = "Audio: ${opt.label}"
+            },
+            onPickSubtitleFile = {
+                showDrawerSettings = false
+                subtitlePickerLauncher.launch(arrayOf("*/*"))
+            },
+            onDisableSubtitles = {
+                showCaptionsOverlay = false
+                applyCaptionSelection(player, null)
+                playerTracksVersion++
+                statusHudLabel = "Subtitles off"
+            },
+            onSelectCaptionSize = { captionSize = it },
+            onToggleCaptionBg = { captionDarkBg = it },
+            onEnterPip = onEnterPipMode,
+            onSelectSleepTimer = { label ->
+                VideoSleepTimerOption.entries.firstOrNull { it.label == label }?.let { option ->
+                    activeSleepTimer = option
+                    statusHudLabel = if (option == VideoSleepTimerOption.OFF) "Sleep timer off" else "Sleep timer: ${option.label}"
+                }
+            },
+            onOpenEqualizer = {
+                val opened = runCatching {
+                    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MOVIE)
+                    }
+                    context.startActivity(intent)
+                }.isSuccess
+                if (!opened) statusHudLabel = "System equalizer unavailable"
+            },
+            onToggleSkipSilence = { enabled ->
+                AppSettings.updatePlayback { it.copy(skipSilence = enabled) }
+                runCatching { (player as? ExoPlayer)?.skipSilenceEnabled = enabled }
+                statusHudLabel = if (enabled) "Skip silence on" else "Skip silence off"
+            },
+            onToggleNormalizeVolume = { enabled ->
+                stableVolumeEnabled = enabled
+                statusHudLabel = if (enabled) "Normalize volume on" else "Normalize volume off"
+            },
+            onDismiss = { showDrawerSettings = false; interactionTick++ },
         )
 
         MoreVideosOverlay(

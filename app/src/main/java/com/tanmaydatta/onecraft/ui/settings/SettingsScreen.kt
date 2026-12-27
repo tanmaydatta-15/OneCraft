@@ -1706,7 +1706,7 @@ private fun settingsSections(
                     NavRow("Download quality", { downloadQualityDialog = true }, icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download), value = lib.downloadQuality.label)
                 },
                 Entry("Download on Wi-Fi only", "mobile data metered") {
-                    ToggleRow("Download on Wi-Fi only", lib.downloadWifiOnly, { v -> AppSettings.updateLibrary { it.copy(downloadWifiOnly = v) }; com.tanmaydatta.onecraft.data.download.Downloads.requeueWaiting(context) }, summary = "Waits for Wi-Fi before saving songs", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Wifi))
+                    ToggleRow("Download on Wi-Fi only", lib.downloadWifiOnly, { v -> AppSettings.updateLibrary { it.copy(downloadWifiOnly = v) }; com.tanmaydatta.onecraft.data.download.Downloads.requeueWaiting(context) }, summary = "Waits for Wi-Fi before saving downloads", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Wifi))
                 },
                 Entry("Prefer the download when it's as good", "downloaded songs downloads file quality lossless data") {
                     val pbd by AppSettings.playback.collectAsState()
@@ -1759,6 +1759,41 @@ private fun settingsSections(
         Section(
             "Storage",
             listOf(
+                Entry("Storage overview", "free space cache breakdown videos audio artwork downloads connections") {
+                    com.tanmaydatta.onecraft.ui.sheets.FlowStorageDashboardCard(
+                        videoCacheBytes = updateBytes,
+                        audioCacheBytes = cacheBytes,
+                        artworkCacheBytes = playlistCacheBytes,
+                        otherCacheBytes = 0L,
+                        onClearVideoCache = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { Updater.deleteCached(context) }
+                                updateBytes = 0
+                                message = "Cached updates cleared."
+                            }
+                        },
+                        onClearAudioCache = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { AudioCache.clear(context) }
+                                cacheBytes = withContext(Dispatchers.IO) { AudioCache.usedBytes(context) }
+                                message = "Audio cache cleared."
+                            }
+                        },
+                        onClearArtworkCache = {
+                            val loader = SingletonImageLoader.get(context)
+                            loader.memoryCache?.clear()
+                            scope.launch { withContext(Dispatchers.IO) { loader.diskCache?.clear() } }
+                            message = "Artwork cache cleared."
+                        },
+                        onClearOtherCache = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { com.tanmaydatta.onecraft.data.library.LibraryCache.clearPlaylists() }
+                                playlistCacheBytes = 0
+                                message = "Other cache cleared."
+                            }
+                        },
+                    )
+                },
                 Entry("Song cache limit", "disk offline seeking") {
                     var draft by remember(lib.songCacheMb) { mutableFloatStateOf(lib.songCacheMb.toFloat()) }
                     SettingRow(

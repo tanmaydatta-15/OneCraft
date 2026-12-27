@@ -62,7 +62,8 @@ object DownloadedLists {
 }
 
 object DownloadExport {
-    val supported: Boolean = false
+    val supported: Boolean
+        get() = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
 }
 
 fun downloadSelection(

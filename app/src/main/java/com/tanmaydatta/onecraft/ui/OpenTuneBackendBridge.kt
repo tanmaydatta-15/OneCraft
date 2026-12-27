@@ -493,9 +493,19 @@ object OpenTuneBackendBridge {
 
     private fun MediaTrack.toShelfItem(): ShelfItem = ShelfItem(
         id = id,
-        title = title,
-        subtitle = com.tanmaydatta.onecraft.ui.component.cleanArtistLabel(this),
-        thumbnailUrl = artworkUriString,
+        title = if (mediaType == MediaType.VIDEO) {
+            com.tanmaydatta.onecraft.ui.player.formatVideoDisplayTitle(title)
+        } else title,
+        subtitle = if (mediaType == MediaType.VIDEO) {
+            com.tanmaydatta.onecraft.ui.player.formatVideoShelfSubtitle(
+                durationMs = durationMs,
+                resolutionLabel = com.tanmaydatta.onecraft.ui.player.extractResolutionHintFromTitle(title),
+                sizeBytes = sizeBytes,
+            )
+        } else {
+            com.tanmaydatta.onecraft.ui.component.cleanArtistLabel(this)
+        },
+        thumbnailUrl = artworkUriString?.takeIf { it.isNotBlank() } ?: if (mediaType == MediaType.VIDEO) uriString else null,
         videoId = id,
         browseId = null,
         type = BrowseType.OTHER,

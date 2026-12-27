@@ -91,7 +91,17 @@ internal fun SpeedDialSection(
     onOpenAll: () -> Unit,
     title: String = SpeedDial.TITLE,
 ) {
-    val shown = items.take(SpeedDial.ON_HOME)
+    val deduped = remember(items) {
+        val seen = HashSet<String>()
+        items.filter { item ->
+            val key = (item.videoId?.takeIf { it.isNotBlank() }
+                ?: item.browseId?.takeIf { it.isNotBlank() }
+                ?: item.id.takeIf { it.isNotBlank() }
+                ?: item.title).trim().lowercase()
+            seen.add(key)
+        }
+    }
+    val shown = deduped.take(SpeedDial.ON_HOME)
     if (shown.isEmpty()) return
     val pageCount = (shown.size + PER_PAGE - 1) / PER_PAGE
     Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)) {

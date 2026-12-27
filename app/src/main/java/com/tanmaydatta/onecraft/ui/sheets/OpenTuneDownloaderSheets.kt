@@ -220,7 +220,13 @@ fun MediaDownloaderSheet(
                 preferredCodec.ytDlpSortCodec?.let { append("-S vcodec:$it ") }
                 append("--merge-output-format ${videoContainer.ext} ")
                 if (downloadSubtitles) append("--write-subs ")
-                if (saveThumbnail) append("--embed-thumbnail ")
+                if (saveThumbnail) {
+                    if (downloadType == DownloadConfigureType.VIDEO && videoContainer.ext.lowercase() in setOf("mp4", "mkv")) {
+                        append("--embed-thumbnail --convert-thumbnails jpg ")
+                    } else {
+                        append("--write-thumbnail --convert-thumbnails jpg ")
+                    }
+                }
             }.trim()
         )
     }

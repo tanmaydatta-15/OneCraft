@@ -62,4 +62,6 @@ Built by **Tanmay Datta** ([`tanmaydatta-15`](https://github.com/tanmaydatta-15/
 
 Special thanks to **OpenTune / NepTune** (GPL-3.0) for the Jetpack Compose Material 3 player UI, floating glass dock, spring sheet architecture, and cover-art color extraction concepts.
 
+UI patterns for the landscape player settings side drawer, Compact/Classic download sheet modes, and storage breakdown dashboard were adapted from **Flow** ([`Flow-Tube/Flow`](https://github.com/Flow-Tube/Flow), commit `59398518a648a69a582bc29d236fc75fda755a65`), licensed under **GPL-3.0-only**.
+
 Licensed under the **GNU General Public License v3.0 (`GPL-3.0`)**. See [`LICENSE`](LICENSE) for details.

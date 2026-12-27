@@ -597,13 +597,17 @@ class YtDlpEngine(private val context: Context) {
                         request.addOption("--embed-metadata")
                         request.addOption("--parse-metadata", "channel:%(meta_artist)s")
                     }
-                    if (saveThumbnail) {
-                        request.addOption("--embed-thumbnail")
-                        request.addOption("--convert-thumbnails", "jpg")
-                    }
                     if (preset.isVideo) {
                         val mergeFormat = if (videoContainer == VideoContainerOption.MKV) "mkv" else "mp4"
                         request.addOption("--merge-output-format", mergeFormat)
+                        if (saveThumbnail && mergeFormat in SUPPORTED_EMBED_THUMB_CONTAINERS) {
+                            request.addOption("--embed-thumbnail")
+                            request.addOption("--convert-thumbnails", "jpg")
+                        }
+                    } else if (saveThumbnail) {
+                        // Let JAudioTagger embed audio cover art to avoid yt-dlp crashing on .webm/.mka containers.
+                        request.addOption("--write-thumbnail")
+                        request.addOption("--convert-thumbnails", "jpg")
                     }
                 }
 
@@ -622,19 +626,29 @@ class YtDlpEngine(private val context: Context) {
                         etaLabel = null
                     )
                 )
-                YoutubeDL.getInstance().execute(req, procId) { progress, etaInSeconds, line ->
-                    val speed = line?.let { SPEED_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                    val parsedPct = when {
-                        progress >= 0f -> progress
-                        line != null -> PERCENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: -1f
-                        else -> -1f
-                    }
-                    val eta = formatEtaSeconds(etaInSeconds)
-                        ?: line?.let { ETA_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                    if (parsedPct >= 0f) {
-                        val mapped = (progressOffset + (parsedPct / 100f) * progressScale).coerceIn(0.04f, 0.96f)
-                        if (mapped >= lastEmittedFraction || !speed.isNullOrBlank()) {
-                            lastEmittedFraction = maxOf(lastEmittedFraction, mapped)
+                try {
+                    YoutubeDL.getInstance().execute(req, procId) { progress, etaInSeconds, line ->
+                        val speed = line?.let { SPEED_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                        val parsedPct = when {
+                            progress >= 0f -> progress
+                            line != null -> PERCENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: -1f
+                            else -> -1f
+                        }
+                        val eta = formatEtaSeconds(etaInSeconds)
+                            ?: line?.let { ETA_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                        if (parsedPct >= 0f) {
+                            val mapped = (progressOffset + (parsedPct / 100f) * progressScale).coerceIn(0.04f, 0.96f)
+                            if (mapped >= lastEmittedFraction || !speed.isNullOrBlank()) {
+                                lastEmittedFraction = maxOf(lastEmittedFraction, mapped)
+                                onProgress(
+                                    TransferProgress(
+                                        fraction = lastEmittedFraction,
+                                        speedLabel = speed,
+                                        etaLabel = eta
+                                    )
+                                )
+                            }
+                        } else if (!speed.isNullOrBlank()) {
                             onProgress(
                                 TransferProgress(
                                     fraction = lastEmittedFraction,
@@ -643,14 +657,18 @@ class YtDlpEngine(private val context: Context) {
                                 )
                             )
                         }
-                    } else if (!speed.isNullOrBlank()) {
-                        onProgress(
-                            TransferProgress(
-                                fraction = lastEmittedFraction,
-                                speedLabel = speed,
-                                etaLabel = eta
-                            )
-                        )
+                    }
+                } catch (ex: Throwable) {
+                    val msg = ex.message.orEmpty()
+                    val isThumbEmbedError = msg.contains("Supported filetypes for thumbnail embedding", ignoreCase = true)
+                    val ignored = setOf("part", "ytdl", "tmp", "jpg", "jpeg", "png", "webp", "vtt", "srt", "ass", "json", "txt")
+                    val existingMedia = workDir.listFiles()?.any {
+                        it.isFile && it.length() > 512L && it.extension.lowercase() !in ignored
+                    } == true
+                    if (isThumbEmbedError && existingMedia) {
+                        android.util.Log.w("YtDlpEngine", "Ignoring non-fatal thumbnail embedding error; media file already saved: $msg")
+                    } else {
+                        throw ex
                     }
                 }
             }
@@ -802,3 +820,7 @@ class YtDlpEngine(private val context: Context) {
         }
     }
 }
+
+private val SUPPORTED_EMBED_THUMB_CONTAINERS = setOf(
+    "mp3", "mkv", "mka", "ogg", "opus", "flac", "m4a", "mp4", "m4v", "mov"
+)

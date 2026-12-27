@@ -619,6 +619,49 @@ fun HomeShelfView(
     Box(modifier) {
         if (shelf.videos) {
             VideoShelf(shelf, onItemClick, action)
+        } else if (shelf.title.equals("Sound moods", ignoreCase = true) && shelf.items.size == 1) {
+            val single = shelf.items.first()
+            Column(Modifier.fillMaxWidth()) {
+                SectionHeader(shelf.title, subtitle = shelf.subtitle, action = action)
+                androidx.compose.material3.Surface(
+                    onClick = { onItemClick(single) },
+                    shape = AppShapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Artwork(single.thumbnailUrl, Modifier.size(48.dp), AppShapes.medium)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                single.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                single.subtitle.ifBlank { "Sound mood" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(
+                            com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.KeyboardArrowRight),
+                            contentDescription = "Open ${single.title}",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         } else if (songRows && shelf.isQuickPicks()) {
             QuickPicks(shelf, onItemClick)
         } else {

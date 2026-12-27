@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,34 +90,84 @@ internal fun VideoCard(item: ShelfItem, onClick: () -> Unit, modifier: Modifier 
 
 @Composable
 private fun VideoFace(item: ShelfItem, modifier: Modifier) {
-    val frames = remember(item.videoId, item.thumbnailUrl) { videoFrames(item.videoId, item.thumbnailUrl) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isLocalVideo = remember(item.thumbnailUrl) {
+        val u = item.thumbnailUrl.orEmpty()
+        u.startsWith("content://") || u.startsWith("file://") || u.startsWith("/")
+    }
+    val frames = remember(item.videoId, item.thumbnailUrl, isLocalVideo) {
+        if (isLocalVideo) emptyList() else videoFrames(item.videoId, item.thumbnailUrl)
+    }
+    val localThumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
+        initialValue = null,
+        key1 = if (isLocalVideo) item.thumbnailUrl else null,
+    ) {
+        if (isLocalVideo && !item.thumbnailUrl.isNullOrBlank()) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.tanmaydatta.onecraft.ui.player.loadLocalVideoThumbnailBitmap(
+                    context = context,
+                    uriString = item.thumbnailUrl,
+                    targetWidthPx = 600,
+                    targetHeightPx = 338,
+                )
+            }
+        }
+    }
     // A frame YouTube hasn't made for this video: the next one down.
     var frame by remember(frames) { mutableIntStateOf(0) }
-    val artist = remember(item.subtitle) { InnertubeParser.artistFromSubtitle(item.subtitle) }
+    val displayTitle = remember(item.title) {
+        com.tanmaydatta.onecraft.ui.player.formatVideoDisplayTitle(item.title)
+    }
+    val subtitleText = remember(item.subtitle) {
+        val cleaned = if (isLocalVideo) item.subtitle.trim() else InnertubeParser.artistFromSubtitle(item.subtitle)
+        cleaned.takeUnless { it.equals("Local Video", ignoreCase = true) }.orEmpty()
+    }
     Box(modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-        frames.getOrNull(frame)?.let { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = null,
+        val bmp = localThumb
+        if (bmp != null) {
+            androidx.compose.foundation.Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = displayTitle,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().fillMaxHeight(),
-                onError = { if (frame < frames.lastIndex) frame++ },
             )
+        } else {
+            frames.getOrNull(frame)?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                    onError = { if (frame < frames.lastIndex) frame++ },
+                )
+            }
         }
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.72f).background(TopShade))
-        Column(Modifier.align(Alignment.TopStart).padding(horizontal = 14.dp, vertical = 12.dp).fillMaxWidth(0.86f)) {
+        // Stronger bottom scrim ensures crisp white text over bright screenshots.
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(0.68f)
+                .background(BottomShade)
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .fillMaxWidth(0.92f)
+        ) {
             Text(
-                item.title,
+                displayTitle,
                 color = Color.White,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (artist.isNotBlank()) {
+            if (subtitleText.isNotBlank()) {
                 Text(
-                    artist,
-                    color = Color.White.copy(alpha = 0.85f),
+                    subtitleText,
+                    color = Color.White.copy(alpha = 0.88f),
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -126,11 +177,11 @@ private fun VideoFace(item: ShelfItem, modifier: Modifier) {
     }
 }
 
-/** Dark at the top edge, gone by about two thirds down. */
-private val TopShade = Brush.verticalGradient(
-    0f to Color.Black.copy(alpha = 0.7f),
-    0.45f to Color.Black.copy(alpha = 0.32f),
-    1f to Color.Transparent,
+/** Smooth dark scrim rising from the bottom edge for legible overlay text. */
+private val BottomShade = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.40f to Color.Black.copy(alpha = 0.46f),
+    1f to Color.Black.copy(alpha = 0.88f),
 )
 
 /**
