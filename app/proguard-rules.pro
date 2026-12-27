@@ -24,10 +24,6 @@
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn com.tom_roush.fontbox.**
 
-# Unbundled Play Services ML Kit Text Recognition & Document Scanner (AARs supply consumer rules)
--dontwarn com.google.mlkit.**
--dontwarn com.google.android.gms.mlkit.**
-
 # AndroidX Media3 & NextLib FFmpeg renderers (Media3 ships consumer ProGuard rules)
 -dontwarn androidx.media3.decoder.**
 -keep class io.github.anilbeesetti.nextlib.** { *; }

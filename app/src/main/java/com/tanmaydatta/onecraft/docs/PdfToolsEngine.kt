@@ -26,10 +26,6 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.provider.OpenableColumns
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tanmaydatta.onecraft.ui.studio.OneCraftStorageExporter
 import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -107,14 +103,6 @@ enum class ScanFilterMode(val label: String) {
 }
 
 object PdfToolsEngine {
-
-    private val latinRecognizer by lazy {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    }
-
-    private val devanagariRecognizer by lazy {
-        TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
-    }
 
     private fun copyUriToTempPdf(context: Context, uri: Uri): File {
         val temp = File.createTempFile("onecraft_pdf_", ".pdf", context.cacheDir)
@@ -296,41 +284,7 @@ object PdfToolsEngine {
             }
         }.getOrDefault(emptyList())
 
-        if (pdfBoxResults.isNotEmpty()) return@withContext pdfBoxResults
-
-        val bmp = renderPdfPageBitmap(context, uri, pageIndex, maxWidthPx = 1150) ?: return@withContext emptyList()
-        try {
-            val w = bmp.width.coerceAtLeast(1).toFloat()
-            val h = bmp.height.coerceAtLeast(1).toFloat()
-            val image = InputImage.fromBitmap(bmp, 0)
-            suspendCancellableCoroutine { cont ->
-                latinRecognizer.process(image)
-                    .addOnSuccessListener { result ->
-                        val blocks = result.textBlocks.mapIndexedNotNull { idx, blk ->
-                            val r = blk.boundingBox ?: return@mapIndexedNotNull null
-                            val txt = blk.text.trim()
-                            if (txt.isEmpty()) return@mapIndexedNotNull null
-                            val nl = (r.left / w).coerceIn(0.01f, 0.96f)
-                            val nr = (r.right / w).coerceIn(nl + 0.02f, 0.99f)
-                            val nt = (r.top / h).coerceIn(0.01f, 0.97f)
-                            val nb = (r.bottom / h).coerceIn(nt + 0.015f, 0.99f)
-                            PdfTextBlockBox(
-                                id = "ml_${pageIndex}_$idx",
-                                pageIndex = pageIndex,
-                                text = txt,
-                                normLeft = nl,
-                                normTop = nt,
-                                normRight = nr,
-                                normBottom = nb
-                            )
-                        }
-                        cont.resume(blocks)
-                    }
-                    .addOnFailureListener { cont.resume(emptyList()) }
-            }
-        } finally {
-            bmp.recycle()
-        }
+        pdfBoxResults
     }
 
     internal fun mergeAdjacentTextBoxes(
@@ -603,55 +557,16 @@ object PdfToolsEngine {
         raw.map { ch -> if (ch.code in 32..126) ch else ' ' }.joinToString("")
 
     /**
-     * Runs 100% offline bundled ML Kit Text Recognition (Latin + Devanagari) across bitmap inputs.
+     * Proprietary ML Kit Text Recognition is excluded from this FOSS build.
      */
-    suspend fun recognizeBitmapText(bitmap: Bitmap): String = withContext(Dispatchers.Default) {
-        val image = InputImage.fromBitmap(bitmap, 0)
-        val latinText = suspendCancellableCoroutine<String> { cont ->
-            latinRecognizer.process(image)
-                .addOnSuccessListener { result -> cont.resume(result.text.trim()) }
-                .addOnFailureListener { cont.resume("") }
-        }
-        val devText = suspendCancellableCoroutine<String> { cont ->
-            devanagariRecognizer.process(image)
-                .addOnSuccessListener { result -> cont.resume(result.text.trim()) }
-                .addOnFailureListener { cont.resume("") }
-        }
-        val hasDevanagari = devText.any { ch -> ch in '\u0900'..'\u097F' }
-        when {
-            hasDevanagari && latinText.isNotBlank() && devText != latinText -> {
-                val mergedLines = (latinText.lines() + devText.lines())
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinct()
-                mergedLines.joinToString("\n")
-            }
-            devText.length > latinText.length && hasDevanagari -> devText
-            latinText.isNotBlank() -> latinText
-            else -> devText
-        }
-    }
+    suspend fun recognizeBitmapText(bitmap: Bitmap): String = ""
 
-    suspend fun runOcrOnPdfPages(context: Context, uri: Uri, maxPages: Int = 12): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val info = inspectPdf(context, uri).getOrThrow()
-            val count = minOf(info.pageCount, maxPages)
-            val sb = StringBuilder()
-            for (idx in 0 until count) {
-                val bmp = renderPdfPageBitmap(context, uri, idx, maxWidthPx = 1400) ?: continue
-                try {
-                    val txt = recognizeBitmapText(bmp)
-                    if (txt.isNotBlank()) {
-                        if (sb.isNotEmpty()) sb.append("\n\n")
-                        sb.append("--- Page ${idx + 1} ---\n").append(txt)
-                    }
-                } finally {
-                    bmp.recycle()
-                }
-            }
-            sb.toString().ifBlank { "No recognizable text detected in scanned pages." }
-        }
-    }
+    suspend fun runOcrOnPdfPages(context: Context, uri: Uri, maxPages: Int = 12): Result<String> =
+        Result.failure(
+            UnsupportedOperationException(
+                "Offline OCR (ML Kit) is not available in this FOSS build."
+            )
+        )
 
     suspend fun convertPdfToOffice(
         context: Context,

@@ -20,9 +20,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.net.Uri
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
 import com.tanmaydatta.onecraft.ui.studio.OneCraftStorageExporter
 import com.tom_roush.pdfbox.cos.COSName
@@ -149,10 +146,6 @@ data class PdfPageComparisonResult(
 )
 
 object StirlingPdfEngine {
-
-    private val latinRecognizer by lazy {
-        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-    }
 
     private fun copyUriToTemp(context: Context, uri: Uri): File {
         val temp = File.createTempFile("stirling_pdf_", ".pdf", context.cacheDir)
@@ -850,89 +843,18 @@ object StirlingPdfEngine {
     }
 
     /**
-     * Runs bundled ML Kit OCR per page and builds a truly searchable PDF with an invisible
-     * positioned text layer (`RenderingMode.NEITHER`) over each rendered page image.
+     * Proprietary ML Kit OCR is excluded from this FOSS build.
      */
     suspend fun createSearchableOcrPdf(
         context: Context,
         sourceUri: Uri,
         outputName: String,
         maxPages: Int = 20
-    ): Result<Uri> = withContext(Dispatchers.IO) {
-        runCatching {
-            val info = PdfToolsEngine.inspectPdf(context, sourceUri).getOrThrow()
-            val pageTotal = minOf(info.pageCount, maxPages)
-            PDDocument().use { outDoc ->
-                for (pIdx in 0 until pageTotal) {
-                    val bmp = PdfToolsEngine.renderPdfPageBitmap(context, sourceUri, pIdx, maxWidthPx = 1280) ?: continue
-                    try {
-                        val w = bmp.width.coerceAtLeast(1).toFloat()
-                        val h = bmp.height.coerceAtLeast(1).toFloat()
-                        val pageRect = PDRectangle(PDRectangle.A4.width, PDRectangle.A4.width * (h / w))
-                        val page = PDPage(pageRect)
-                        outDoc.addPage(page)
-
-                        val recognizedLines = recognizeLinesWithBounds(bmp)
-                        val pdImg = JPEGFactory.createFromImage(outDoc, bmp, 0.86f)
-                        PDPageContentStream(outDoc, page).use { cs ->
-                            cs.drawImage(pdImg, 0f, 0f, pageRect.width, pageRect.height)
-                            recognizedLines.forEach { (lineText, normL, normTop, normH) ->
-                                val clean = sanitizeAscii(lineText).trim()
-                                if (clean.isNotEmpty()) {
-                                    val fontSize = (normH * pageRect.height * 0.85f).coerceIn(7f, 20f)
-                                    val tx = (normL * pageRect.width).coerceIn(4f, pageRect.width - 20f)
-                                    val ty = ((1f - normTop - normH) * pageRect.height).coerceIn(6f, pageRect.height - 10f)
-                                    cs.beginText()
-                                    cs.setRenderingMode(RenderingMode.NEITHER)
-                                    cs.setFont(PDType1Font.HELVETICA, fontSize)
-                                    cs.newLineAtOffset(tx, ty)
-                                    cs.showText(clean)
-                                    cs.endText()
-                                }
-                            }
-                        }
-                    } finally {
-                        bmp.recycle()
-                    }
-                }
-                val bos = ByteArrayOutputStream()
-                outDoc.save(bos)
-                OneCraftStorageExporter.saveBytesToDocuments(
-                    context = context,
-                    displayName = outputName,
-                    mimeType = "application/pdf",
-                    bytes = bos.toByteArray()
-                ).getOrThrow()
-            }
-        }
-    }
-
-    private suspend fun recognizeLinesWithBounds(bmp: Bitmap): List<QuadLine> {
-        val w = bmp.width.coerceAtLeast(1).toFloat()
-        val h = bmp.height.coerceAtLeast(1).toFloat()
-        val image = InputImage.fromBitmap(bmp, 0)
-        return suspendCancellableCoroutine { cont ->
-            latinRecognizer.process(image)
-                .addOnSuccessListener { visionText ->
-                    val out = mutableListOf<QuadLine>()
-                    visionText.textBlocks.forEach { blk ->
-                        blk.lines.forEach { line ->
-                            val r = line.boundingBox ?: return@forEach
-                            out += QuadLine(
-                                text = line.text,
-                                normLeft = (r.left / w).coerceIn(0f, 1f),
-                                normTop = (r.top / h).coerceIn(0f, 1f),
-                                normHeight = (r.height() / h).coerceIn(0.01f, 0.2f)
-                            )
-                        }
-                    }
-                    cont.resume(out)
-                }
-                .addOnFailureListener { cont.resume(emptyList()) }
-        }
-    }
-
-    private data class QuadLine(val text: String, val normLeft: Float, val normTop: Float, val normHeight: Float)
+    ): Result<Uri> = Result.failure(
+        UnsupportedOperationException(
+            "Searchable OCR PDF (ML Kit) is not available in this FOSS build."
+        )
+    )
 
     /**
      * Extracts all text from a PDF (falling back to bundled ML Kit OCR on scanned pages) into a .txt file.

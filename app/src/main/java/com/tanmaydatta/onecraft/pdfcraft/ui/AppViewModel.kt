@@ -2430,10 +2430,10 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
 
     private fun rotateForExif(f: File, bmp: android.graphics.Bitmap): android.graphics.Bitmap {
         val deg = runCatching {
-            when (androidx.exifinterface.media.ExifInterface(f.absolutePath).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) {
-                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            when (android.media.ExifInterface(f.absolutePath).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1)) {
+                android.media.ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                android.media.ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                android.media.ExifInterface.ORIENTATION_ROTATE_270 -> 270f
                 else -> 0f
             }
         }.getOrDefault(0f)

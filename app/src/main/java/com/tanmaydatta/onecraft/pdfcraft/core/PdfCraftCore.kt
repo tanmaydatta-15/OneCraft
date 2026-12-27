@@ -8,9 +8,6 @@ import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tanmaydatta.onecraft.docs.PdfSignatureEngine
 import com.tanmaydatta.onecraft.docs.PdfSignatureTrustStatus
 import com.tanmaydatta.onecraft.docs.StirlingPdfExtendedEngine
@@ -1217,24 +1214,15 @@ class MobileSession {
                 JSONObject().put("path", outPath).toString()
             }
 
-            "ocr_status" -> JSONObject().put("available", true).put("engine", "ML Kit Offline OCR").toString()
+            "ocr_status" -> JSONObject()
+                .put("available", false)
+                .put("engine", "Unavailable in FOSS build (ML Kit removed)")
+                .toString()
 
-            "ocr_recognize" -> {
-                val docId = args.optLong("doc", 0L).toULong()
-                val page1 = args.optInt("page", 1).coerceAtLeast(1) - 1
-                val img = renderPage(docId, page1.toUInt(), 2f, null)
-                val bmp = Bitmap.createBitmap(img.width.toInt(), img.height.toInt(), Bitmap.Config.ARGB_8888)
-                bmp.copyPixelsFromBuffer(ByteBuffer.wrap(img.rgba))
-                val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-                val latch = CountDownLatch(1)
-                var textOut = ""
-                recognizer.process(InputImage.fromBitmap(bmp, 0))
-                    .addOnSuccessListener { textOut = it.text; latch.countDown() }
-                    .addOnFailureListener { latch.countDown() }
-                latch.await(12, TimeUnit.SECONDS)
-                bmp.recycle()
-                JSONObject().put("text", textOut).toString()
-            }
+            "ocr_recognize" -> JSONObject()
+                .put("text", "")
+                .put("error", "Offline OCR (ML Kit) is not available in this FOSS build.")
+                .toString()
 
             "text_paragraphs" -> {
                 val docId = args.optLong("doc", 0L).toULong()
