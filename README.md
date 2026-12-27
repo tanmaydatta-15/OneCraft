@@ -25,6 +25,16 @@
   <img src="https://img.shields.io/badge/android-arm64--v8a-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android arm64-v8a" />
 </p>
 
+<p align="center">
+  <a href="https://f-droid.org/packages/com.tanmaydatta.onecraft/">
+    <img src="public/assets/badge-fdroid.svg" height="54" alt="Get it on F-Droid" />
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/tanmaydatta-15/OneCraft/releases/latest">
+    <img src="public/assets/badge-github.svg" height="54" alt="Get it on GitHub Releases" />
+  </a>
+</p>
+
 </div>
 
 ---
