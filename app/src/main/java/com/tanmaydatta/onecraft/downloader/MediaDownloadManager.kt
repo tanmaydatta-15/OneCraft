@@ -17,6 +17,7 @@ import com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.local.YtDlpChannelPref
 import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
+import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.DownloadTaskUi
 import com.tanmaydatta.onecraft.data.model.JobStatus
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
@@ -49,6 +50,24 @@ class MediaDownloadManager(
             DownloadFormatPreset.VIDEO_MP4_STANDARD -> 720
             DownloadFormatPreset.VIDEO_MP4_COMPACT -> 480
             else -> 1080
+        }
+
+        /**
+         * Keeps progress monotonic within a stage, but allows a reset when falling back
+         * from a later stage (e.g. PROCESSING at 81%) back to RESOLVING/DOWNLOADING on a new route.
+         */
+        internal fun resolveProgressOnUpdate(
+            currentStage: DownloadStage,
+            currentProgress: Float,
+            nextStage: DownloadStage,
+            nextProgress: Float
+        ): Float {
+            val clamped = nextProgress.coerceIn(0.02f, 0.99f)
+            return if (nextStage.ordinal < currentStage.ordinal) {
+                clamped
+            } else {
+                maxOf(currentProgress, clamped).coerceIn(0.02f, 0.99f)
+            }
         }
     }
 
@@ -219,7 +238,12 @@ class MediaDownloadManager(
         workIdsByTaskId[taskId] = workRequest.id
         _downloads.update { list ->
             list.map {
-                if (it.id == taskId) it.copy(status = JobStatus.RUNNING, errorMessage = null) else it
+                if (it.id == taskId) it.copy(
+                    status = JobStatus.RUNNING,
+                    stage = DownloadStage.RESOLVING,
+                    statusMessage = "Resolving media stream…",
+                    errorMessage = null
+                ) else it
             }
         }
         workManager.enqueue(workRequest)
@@ -234,7 +258,13 @@ class MediaDownloadManager(
                         val cur = _downloads.value.firstOrNull { it.id == taskId }
                         if (cur != null && cur.status != JobStatus.PAUSED) {
                             _downloads.update { list ->
-                                list.map { if (it.id == taskId) it.copy(status = JobStatus.QUEUED) else it }
+                                list.map {
+                                    if (it.id == taskId) it.copy(
+                                        status = JobStatus.QUEUED,
+                                        stage = DownloadStage.RESOLVING,
+                                        statusMessage = "Waiting for network…"
+                                    ) else it
+                                }
                             }
                         }
                     }
@@ -242,6 +272,11 @@ class MediaDownloadManager(
                         val cur = _downloads.value.firstOrNull { it.id == taskId }
                         if (cur?.status == JobStatus.PAUSED) return@collect
                         val p = info.progress.getFloat(MediaDownloadWorker.KEY_PROGRESS, 0.05f)
+                        val stageName = info.progress.getString(MediaDownloadWorker.KEY_STAGE)
+                        val nextStage = stageName?.let {
+                            runCatching { DownloadStage.valueOf(it) }.getOrNull()
+                        } ?: cur?.stage ?: DownloadStage.RESOLVING
+                        val statusMsg = info.progress.getString(MediaDownloadWorker.KEY_STATUS_MESSAGE)
                         val speed = info.progress.getString(MediaDownloadWorker.KEY_SPEED)
                         val eta = info.progress.getString(MediaDownloadWorker.KEY_ETA)
                         val engine = info.progress.getString(MediaDownloadWorker.KEY_ENGINE)
@@ -250,9 +285,17 @@ class MediaDownloadManager(
                         _downloads.update { list ->
                             list.map {
                                 if (it.id == taskId) {
+                                    val resolvedProgress = resolveProgressOnUpdate(
+                                        currentStage = it.stage,
+                                        currentProgress = it.progress,
+                                        nextStage = nextStage,
+                                        nextProgress = p
+                                    )
                                     it.copy(
                                         status = JobStatus.RUNNING,
-                                        progress = maxOf(it.progress, p).coerceIn(0.02f, 0.99f),
+                                        stage = nextStage,
+                                        statusMessage = statusMsg ?: speed ?: nextStage.label,
+                                        progress = resolvedProgress,
                                         speedLabel = speed ?: it.speedLabel,
                                         etaLabel = eta ?: it.etaLabel,
                                         engineLabel = engine ?: it.engineLabel,
@@ -275,6 +318,8 @@ class MediaDownloadManager(
                                         title = finalTitle,
                                         progress = 1f,
                                         status = JobStatus.COMPLETED,
+                                        stage = DownloadStage.COMPLETED,
+                                        statusMessage = "Saved to library",
                                         localUriString = outputUri,
                                         speedLabel = null,
                                         etaLabel = null,
@@ -303,6 +348,7 @@ class MediaDownloadManager(
                                     if (it.id == taskId) {
                                         it.copy(
                                             status = JobStatus.PAUSED,
+                                            statusMessage = "Paused • Tap Resume to continue",
                                             speedLabel = "Paused",
                                             etaLabel = null,
                                             errorMessage = null
@@ -317,6 +363,8 @@ class MediaDownloadManager(
                                     if (it.id == taskId) {
                                         it.copy(
                                             status = JobStatus.FAILED,
+                                            stage = DownloadStage.FAILED,
+                                            statusMessage = err,
                                             progress = 0f,
                                             speedLabel = null,
                                             etaLabel = null,
@@ -345,7 +393,12 @@ class MediaDownloadManager(
         _downloads.update { list ->
             list.map {
                 if (it.id == taskId) {
-                    it.copy(status = JobStatus.PAUSED, speedLabel = "Paused", etaLabel = null)
+                    it.copy(
+                        status = JobStatus.PAUSED,
+                        statusMessage = "Paused • Tap Resume to continue",
+                        speedLabel = "Paused",
+                        etaLabel = null
+                    )
                 } else it
             }
         }
@@ -360,10 +413,19 @@ class MediaDownloadManager(
         val current = _downloads.value.firstOrNull { it.id == taskId } ?: return
         if (current.status != JobStatus.PAUSED && current.status != JobStatus.FAILED) return
         if (!specsByTaskId.containsKey(taskId)) return
+        val isRetryFromFailure = current.status == JobStatus.FAILED
         _downloads.update { list ->
             list.map {
                 if (it.id == taskId) {
-                    it.copy(status = JobStatus.QUEUED, speedLabel = "Queued", etaLabel = null, errorMessage = null)
+                    it.copy(
+                        status = JobStatus.QUEUED,
+                        stage = DownloadStage.RESOLVING,
+                        statusMessage = if (isRetryFromFailure) "Retrying…" else "Queued to resume…",
+                        progress = if (isRetryFromFailure) 0.02f else it.progress,
+                        speedLabel = if (isRetryFromFailure) "Retrying" else "Queued",
+                        etaLabel = null,
+                        errorMessage = null
+                    )
                 } else it
             }
         }

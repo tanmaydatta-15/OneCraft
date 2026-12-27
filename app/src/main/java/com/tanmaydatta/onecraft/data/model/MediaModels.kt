@@ -179,6 +179,15 @@ enum class DownloadFormatPreset(
     AUDIO_FLAC_LOSSLESS("Audio FLAC • Lossless", "24-bit Lossless • .flac", "flac", false)
 }
 
+enum class DownloadStage(val label: String) {
+    RESOLVING("Resolving"),
+    DOWNLOADING("Downloading"),
+    PROCESSING("Processing"),
+    SAVING("Saving"),
+    COMPLETED("Completed"),
+    FAILED("Failed")
+}
+
 @Immutable
 data class DownloadTaskUi(
     val id: String,
@@ -188,6 +197,8 @@ data class DownloadTaskUi(
     val preset: DownloadFormatPreset,
     val progress: Float,
     val status: JobStatus,
+    val stage: DownloadStage = DownloadStage.RESOLVING,
+    val statusMessage: String? = null,
     val localUriString: String? = null,
     val errorMessage: String? = null,
     val speedLabel: String? = null,

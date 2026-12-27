@@ -6,14 +6,18 @@ import com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.local.YtDlpChannelPref
 import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
+import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import java.io.File
 
 data class YtDlpOutput(
@@ -49,12 +53,19 @@ data class TransferProgress(
     val speedLabel: String? = null,
     val etaLabel: String? = null,
     val downloadedBytes: Long = 0L,
-    val totalBytes: Long = 0L
+    val totalBytes: Long = 0L,
+    val stage: DownloadStage = DownloadStage.DOWNLOADING,
+    val statusMessage: String? = null
 )
 
 class YtDlpEngine(private val context: Context) {
 
     companion object {
+        const val DEFAULT_EXTRACT_TIMEOUT_MS = 35_000L
+        const val DEFAULT_DOWNLOAD_TIMEOUT_MS = 180_000L
+        const val DEFAULT_UPDATE_TIMEOUT_MS = 45_000L
+        const val DEFAULT_COMPANION_TIMEOUT_MS = 90_000L
+
         private val SPEED_REGEX = Regex("""at\s+([0-9.]+[KMG]i?B/s)""", RegexOption.IGNORE_CASE)
         private val PERCENT_REGEX = Regex("""(\d{1,3}(?:\.\d+)?)%""")
         private val ETA_REGEX = Regex("""ETA\s+(\d{2}:\d{2}(?::\d{2})?)""", RegexOption.IGNORE_CASE)
@@ -266,7 +277,8 @@ class YtDlpEngine(private val context: Context) {
         preferredVideoFormat: PreferredVideoFormatPref,
         preferredCodec: VideoCodecPreference,
         videoContainer: VideoContainerOption,
-        audioFormat: AudioFormatPref
+        audioFormat: AudioFormatPref,
+        timeoutMs: Long = DEFAULT_EXTRACT_TIMEOUT_MS
     ): Result<YtDlpDirectStreams> = withContext(Dispatchers.IO) {
         val initRes = ensureInitialized()
         if (initRes.isFailure) {
@@ -275,27 +287,28 @@ class YtDlpEngine(private val context: Context) {
             )
         }
 
-        runCatching {
-            val request = YoutubeDLRequest(url)
-            request.addOption("--no-playlist")
-            request.addOption("--no-check-formats")
-            request.addOption("--socket-timeout", "10")
-            val selector = buildFormatSelector(
-                preset = preset,
-                maxVideoHeightPx = maxVideoHeightPx,
-                preferredVideoFormat = preferredVideoFormat,
-                preferredCodec = preferredCodec,
-                container = videoContainer,
-                audioFormat = audioFormat
-            )
-            request.addOption("-f", selector)
-            if (preset.isVideo) {
-                preferredCodec.ytDlpSortCodec?.let { sortCodec ->
-                    request.addOption("-S", "vcodec:$sortCodec,res:${maxVideoHeightPx.coerceAtLeast(360)}")
+        try {
+            val streams = withTimeout(timeoutMs) {
+                val request = YoutubeDLRequest(url)
+                request.addOption("--no-playlist")
+                request.addOption("--no-check-formats")
+                request.addOption("--socket-timeout", "10")
+                val selector = buildFormatSelector(
+                    preset = preset,
+                    maxVideoHeightPx = maxVideoHeightPx,
+                    preferredVideoFormat = preferredVideoFormat,
+                    preferredCodec = preferredCodec,
+                    container = videoContainer,
+                    audioFormat = audioFormat
+                )
+                request.addOption("-f", selector)
+                if (preset.isVideo) {
+                    preferredCodec.ytDlpSortCodec?.let { sortCodec ->
+                        request.addOption("-S", "vcodec:$sortCodec,res:${maxVideoHeightPx.coerceAtLeast(360)}")
+                    }
                 }
-            }
 
-            val info = YoutubeDL.getInstance().getInfo(request)
+                val info = YoutubeDL.getInstance().getInfo(request)
             val baseHeaders = info.httpHeaders?.filterValues { it.isNotBlank() }.orEmpty()
             val requested = info.requestedFormats.orEmpty()
 
@@ -425,6 +438,14 @@ class YtDlpEngine(private val context: Context) {
                 audioCodecBadge = audioCodecBadge,
                 thumbnailUrl = info.thumbnail?.takeIf { it.isNotBlank() }
             )
+            }
+            Result.success(streams)
+        } catch (_: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("yt-dlp stream resolution timed out after ${timeoutMs / 1000L}s"))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -487,8 +508,21 @@ class YtDlpEngine(private val context: Context) {
         if (isExtractorOr403) {
             if (!autoUpdatedOnce) {
                 autoUpdatedOnce = true
-                runCatching {
-                    YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel._STABLE)
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.05f,
+                        speedLabel = "Updating yt-dlp",
+                        stage = DownloadStage.RESOLVING,
+                        statusMessage = "Updating extractor component…"
+                    )
+                )
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(DEFAULT_UPDATE_TIMEOUT_MS) {
+                        YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel._STABLE)
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
                 }
             }
             workDir.listFiles()?.forEach { runCatching { it.delete() } }
@@ -517,7 +551,7 @@ class YtDlpEngine(private val context: Context) {
         firstAttempt
     }
 
-    private fun executeRequest(
+    private suspend fun executeRequest(
         processId: String,
         url: String,
         workDir: File,
@@ -536,7 +570,7 @@ class YtDlpEngine(private val context: Context) {
         extraPlayerClients: String?,
         onProgress: (TransferProgress) -> Unit
     ): Result<YtDlpOutput> {
-        return runCatching {
+        return try {
             val hasCustomCommands = !customCommandFlags.isNullOrBlank()
             val height = maxVideoHeightPx.coerceAtLeast(360)
 
@@ -617,47 +651,67 @@ class YtDlpEngine(private val context: Context) {
                 return request
             }
 
-            fun runYtDlp(req: YoutubeDLRequest, procId: String, progressOffset: Float = 0f, progressScale: Float = 0.85f) {
+            suspend fun runYtDlp(
+                req: YoutubeDLRequest,
+                procId: String,
+                progressOffset: Float = 0f,
+                progressScale: Float = 0.85f,
+                timeoutMs: Long = DEFAULT_DOWNLOAD_TIMEOUT_MS
+            ) {
                 var lastEmittedFraction = (progressOffset + 0.04f).coerceIn(0.04f, 0.94f)
                 onProgress(
                     TransferProgress(
                         fraction = lastEmittedFraction,
                         speedLabel = "Connecting",
-                        etaLabel = null
+                        etaLabel = null,
+                        stage = DownloadStage.RESOLVING,
+                        statusMessage = "Connecting with yt-dlp…"
                     )
                 )
                 try {
-                    YoutubeDL.getInstance().execute(req, procId) { progress, etaInSeconds, line ->
-                        val speed = line?.let { SPEED_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                        val parsedPct = when {
-                            progress >= 0f -> progress
-                            line != null -> PERCENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: -1f
-                            else -> -1f
-                        }
-                        val eta = formatEtaSeconds(etaInSeconds)
-                            ?: line?.let { ETA_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                        if (parsedPct >= 0f) {
-                            val mapped = (progressOffset + (parsedPct / 100f) * progressScale).coerceIn(0.04f, 0.96f)
-                            if (mapped >= lastEmittedFraction || !speed.isNullOrBlank()) {
-                                lastEmittedFraction = maxOf(lastEmittedFraction, mapped)
+                    withTimeout(timeoutMs) {
+                        YoutubeDL.getInstance().execute(req, procId) { progress, etaInSeconds, line ->
+                            val speed = line?.let { SPEED_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                            val parsedPct = when {
+                                progress >= 0f -> progress
+                                line != null -> PERCENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: -1f
+                                else -> -1f
+                            }
+                            val eta = formatEtaSeconds(etaInSeconds)
+                                ?: line?.let { ETA_REGEX.find(it)?.groupValues?.getOrNull(1) }
+                            if (parsedPct >= 0f) {
+                                val mapped = (progressOffset + (parsedPct / 100f) * progressScale).coerceIn(0.04f, 0.96f)
+                                if (mapped >= lastEmittedFraction || !speed.isNullOrBlank()) {
+                                    lastEmittedFraction = maxOf(lastEmittedFraction, mapped)
+                                    onProgress(
+                                        TransferProgress(
+                                            fraction = lastEmittedFraction,
+                                            speedLabel = speed,
+                                            etaLabel = eta,
+                                            stage = DownloadStage.DOWNLOADING,
+                                            statusMessage = speed?.let { "Downloading at $it" } ?: "Downloading via yt-dlp…"
+                                        )
+                                    )
+                                }
+                            } else if (!speed.isNullOrBlank()) {
                                 onProgress(
                                     TransferProgress(
                                         fraction = lastEmittedFraction,
                                         speedLabel = speed,
-                                        etaLabel = eta
+                                        etaLabel = eta,
+                                        stage = DownloadStage.DOWNLOADING,
+                                        statusMessage = "Downloading at $speed"
                                     )
                                 )
                             }
-                        } else if (!speed.isNullOrBlank()) {
-                            onProgress(
-                                TransferProgress(
-                                    fraction = lastEmittedFraction,
-                                    speedLabel = speed,
-                                    etaLabel = eta
-                                )
-                            )
                         }
                     }
+                } catch (_: TimeoutCancellationException) {
+                    cancel(procId)
+                    throw IllegalStateException("yt-dlp timed out after ${timeoutMs / 1000L}s")
+                } catch (ce: CancellationException) {
+                    cancel(procId)
+                    throw ce
                 } catch (ex: Throwable) {
                     val msg = ex.message.orEmpty()
                     val isThumbEmbedError = msg.contains("Supported filetypes for thumbnail embedding", ignoreCase = true)
@@ -761,16 +815,29 @@ class YtDlpEngine(private val context: Context) {
                         addOption("--no-playlist")
                         addOption("--no-part")
                         addOption("--no-check-formats")
+                        addOption("--socket-timeout", "12")
+                        addOption("--retries", "3")
+                        addOption("--fragment-retries", "3")
                         addOption("-f", companionAudioSel)
                         if (!extraPlayerClients.isNullOrBlank()) {
                             addOption("--extractor-args", extraPlayerClients)
                         }
                     }
-                    runCatching {
-                        runYtDlp(audioReq, "${processId}_aud", progressOffset = 0.72f, progressScale = 0.12f)
+                    try {
+                        runYtDlp(
+                            audioReq,
+                            "${processId}_aud",
+                            progressOffset = 0.72f,
+                            progressScale = 0.12f,
+                            timeoutMs = DEFAULT_COMPANION_TIMEOUT_MS
+                        )
                         audioFile = audioDir.listFiles()
                             ?.filter { it.isFile && it.length() > 512L && it.extension.lowercase() !in ignoredExts }
                             ?.maxByOrNull { it.length() }
+                    } catch (ce: CancellationException) {
+                        cancel("${processId}_aud")
+                        throw ce
+                    } catch (_: Throwable) {
                     }
                 }
             }
@@ -792,16 +859,23 @@ class YtDlpEngine(private val context: Context) {
                 .takeIf { it.isNotBlank() }
 
             val isOutVideo = ext in setOf("mp4", "mkv", "webm", "mov", "avi")
-            YtDlpOutput(
-                file = videoFile,
-                title = inferredTitle,
-                artist = capturedChannel ?: inferSiteLabel(url),
-                extension = ext,
-                isVideo = if (hasCustomCommands) isOutVideo else preset.isVideo,
-                audioFile = audioFile,
-                subtitleFile = subtitleFile,
-                thumbnailFile = thumbnailFile
+            Result.success(
+                YtDlpOutput(
+                    file = videoFile,
+                    title = inferredTitle,
+                    artist = capturedChannel ?: inferSiteLabel(url),
+                    extension = ext,
+                    isVideo = if (hasCustomCommands) isOutVideo else preset.isVideo,
+                    audioFile = audioFile,
+                    subtitleFile = subtitleFile,
+                    thumbnailFile = thumbnailFile
+                )
             )
+        } catch (ce: CancellationException) {
+            cancel(processId)
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 

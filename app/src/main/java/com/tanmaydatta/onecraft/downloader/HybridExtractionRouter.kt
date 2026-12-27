@@ -7,15 +7,20 @@ import com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.model.AudioTargetFormat
 import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
+import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.tanmaydatta.onecraft.diagnostics.DeviceCapabilityInspector
 import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -73,6 +78,10 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         private const val MIN_PARALLEL_BYTES = 512_000L
         internal const val MAX_RANGE_SLICE_BYTES = 4L * 1024L * 1024L // 4 MB slices bypass YouTube/CDN single-stream throttling
         private const val STREAM_BUFFER_BYTES = 256 * 1024
+        private const val AUDIO_CONVERT_TIMEOUT_SEC = 75L
+        private const val MUX_TIMEOUT_SEC = 120L
+        private const val THUMBNAIL_TIMEOUT_MS = 15_000L
+        private const val HLS_TIMEOUT_SEC = 180L
 
         private val DIRECT_MEDIA_EXTENSIONS = setOf(
             "mp4", "mkv", "webm", "mp3", "opus", "m4a", "flac", "ogg", "wav", "m3u8"
@@ -155,6 +164,8 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             .connectionPool(ConnectionPool(32, 5, TimeUnit.MINUTES))
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -230,6 +241,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         // Route 3 (Direct Stream fast check): raw .mp4/.mkv/.webm/.mp3/.opus/.m4a/.flac/.m3u8 URLs
         if (req.customCommandFlags.isNullOrBlank() && isDirectStreamUrl(req.url)) {
             onRouteSelected(ExtractionRoute.DIRECT_STREAM)
+            onProgress(TransferProgress(0.03f, "Connecting", null, stage = DownloadStage.RESOLVING, statusMessage = "Checking direct stream…"))
             val directRes = downloadDirectStream(req, effectiveContainer, onProgress)
             if (directRes.isSuccess) return@withContext directRes
         }
@@ -237,6 +249,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         // Route 1 (Fast Path): NewPipeExtractor + multi-connection parallel Range download + concurrent A/V fetch
         if (req.customCommandFlags.isNullOrBlank() && newPipeEngine.isFastPathUrl(req.url)) {
             onRouteSelected(ExtractionRoute.NEWPIPE_FAST)
+            onProgress(TransferProgress(0.03f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Resolving stream (NewPipe)…"))
             val fastRes = executeNewPipeFastPath(req, effectiveCodec, effectiveContainer, onProgress)
             if (fastRes.isSuccess) return@withContext fastRes
         }
@@ -249,6 +262,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         // Route 2A (Accelerated Universal): extract direct CDN URLs via yt-dlp, then fetch with 8x parallel Range workers + FFmpegKit muxing
         onRouteSelected(ExtractionRoute.YTDLP_UNIVERSAL)
         if (req.customCommandFlags.isNullOrBlank()) {
+            onProgress(TransferProgress(0.03f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Resolving stream (yt-dlp)…"))
             val accelYtRes = executeYtDlpAcceleratedPath(req, effectiveCodec, effectiveContainer, onProgress)
             if (accelYtRes.isSuccess) return@withContext accelYtRes
             if (isHalted(req.taskId)) {
@@ -258,6 +272,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         }
 
         // Route 2B (Universal Fallback): yt-dlp-android with 8 concurrent fragments + 4M HTTP chunks
+        onProgress(TransferProgress(0.04f, "Fallback", null, stage = DownloadStage.RESOLVING, statusMessage = "Switching to yt-dlp download…"))
         val ytRes = ytDlpEngine.downloadMedia(
             processId = req.taskId,
             url = req.url,
@@ -285,17 +300,38 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     (targetAudioFormat == AudioTargetFormat.M4A && curExt == "mp4")
                 val finalFile = if (!alreadyMatches) {
                     val convertedOut = File(req.workDir, "yt_audio_${req.taskId}.${targetAudioFormat.ext}")
-                    FfmpegKitEngine.convertOrExtractAudio(
-                        taskId = req.taskId,
-                        inputFile = ytOut.file,
-                        outputFile = convertedOut,
-                        targetFormat = targetAudioFormat,
-                        mp3Bitrate = req.mp3Bitrate,
-                        title = if (req.embedMetadata) ytOut.title else null,
-                        artist = if (req.embedMetadata) ytOut.artist else null
-                    ) { frac ->
-                        onProgress(TransferProgress(0.84f + frac * 0.14f, "FFmpeg", null))
-                    }.getOrDefault(ytOut.file)
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.84f,
+                            speedLabel = "Converting",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                        )
+                    )
+                    runFfmpegWithTimeout(req.taskId, AUDIO_CONVERT_TIMEOUT_SEC) {
+                        FfmpegKitEngine.convertOrExtractAudio(
+                            taskId = req.taskId,
+                            inputFile = ytOut.file,
+                            outputFile = convertedOut,
+                            targetFormat = targetAudioFormat,
+                            mp3Bitrate = req.mp3Bitrate,
+                            title = if (req.embedMetadata) ytOut.title else null,
+                            artist = if (req.embedMetadata) ytOut.artist else null,
+                            timeoutSeconds = AUDIO_CONVERT_TIMEOUT_SEC
+                        ) { frac ->
+                            onProgress(
+                                TransferProgress(
+                                    fraction = 0.84f + frac * 0.12f,
+                                    speedLabel = "Converting",
+                                    stage = DownloadStage.PROCESSING,
+                                    statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                                )
+                            )
+                        }
+                    }.getOrElse { err ->
+                        runCatching { convertedOut.delete() }
+                        throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
+                    }
                 } else {
                     ytOut.file
                 }
@@ -328,19 +364,37 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     audioExtension = ytOut.audioFile.extension
                 )
                 val muxedOut = File(req.workDir, "yt_muxed_${req.taskId}.${muxContainer.ext}")
-                val muxed = FfmpegKitEngine.muxStreams(
-                    taskId = req.taskId,
-                    videoFile = ytOut.file,
-                    audioFile = ytOut.audioFile,
-                    outputFile = muxedOut,
-                    container = muxContainer,
-                    subtitleFile = ytOut.subtitleFile,
-                    thumbnailFile = if (req.saveThumbnail) ytOut.thumbnailFile else null,
-                    title = if (req.embedMetadata) ytOut.title else null,
-                    artist = if (req.embedMetadata) ytOut.artist else null,
-                    expectedDurationMs = maxOf(videoProbe.durationMs, audioProbe.durationMs)
-                ) { frac ->
-                    onProgress(TransferProgress(0.84f + frac * 0.14f, "Muxing ${muxContainer.ext.uppercase()}", null))
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.84f,
+                        speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                        stage = DownloadStage.PROCESSING,
+                        statusMessage = "Merging video and audio…"
+                    )
+                )
+                val muxed = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                    FfmpegKitEngine.muxStreams(
+                        taskId = req.taskId,
+                        videoFile = ytOut.file,
+                        audioFile = ytOut.audioFile,
+                        outputFile = muxedOut,
+                        container = muxContainer,
+                        subtitleFile = ytOut.subtitleFile,
+                        thumbnailFile = if (req.saveThumbnail) ytOut.thumbnailFile else null,
+                        title = if (req.embedMetadata) ytOut.title else null,
+                        artist = if (req.embedMetadata) ytOut.artist else null,
+                        expectedDurationMs = maxOf(videoProbe.durationMs, audioProbe.durationMs),
+                        timeoutSeconds = MUX_TIMEOUT_SEC
+                    ) { frac ->
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.84f + frac * 0.12f,
+                                speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                                stage = DownloadStage.PROCESSING,
+                                statusMessage = "Merging video and audio…"
+                            )
+                        )
+                    }
                 }.getOrThrow()
                 val probed = FfmpegKitEngine.probeMedia(muxed)
                 val badge = probed.videoCodecBadge ?: resolvedVideoBadge ?: muxContainer.ext.uppercase()
@@ -372,14 +426,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 )
                 if (targetContainer == VideoContainerOption.MKV && !finalExt.equals("mkv", ignoreCase = true)) {
                     val mkvOut = File(req.workDir, "yt_mkv_${req.taskId}.mkv")
-                    val mkvRes = FfmpegKitEngine.remuxContainer(
-                        taskId = req.taskId,
-                        inputFile = finalVideoFile,
-                        outputFile = mkvOut,
-                        targetContainer = VideoContainerOption.MKV,
-                        expectedDurationMs = probe.durationMs
-                    ) { frac ->
-                        onProgress(TransferProgress(0.86f + frac * 0.12f, "Remuxing MKV", null))
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.86f,
+                            speedLabel = "Remuxing MKV",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Remuxing to MKV…"
+                        )
+                    )
+                    val mkvRes = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                        FfmpegKitEngine.remuxContainer(
+                            taskId = req.taskId,
+                            inputFile = finalVideoFile,
+                            outputFile = mkvOut,
+                            targetContainer = VideoContainerOption.MKV,
+                            expectedDurationMs = probe.durationMs,
+                            timeoutSeconds = MUX_TIMEOUT_SEC
+                        ) { frac ->
+                            onProgress(
+                                TransferProgress(
+                                    fraction = 0.86f + frac * 0.10f,
+                                    speedLabel = "Remuxing MKV",
+                                    stage = DownloadStage.PROCESSING,
+                                    statusMessage = "Remuxing to MKV…"
+                                )
+                            )
+                        }
                     }
                     if (mkvRes.isSuccess) {
                         finalVideoFile = mkvRes.getOrThrow()
@@ -390,14 +462,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                         (probe.audioCodecBadge != null && probe.audioCodecBadge != "AAC")
                     if (needsMp4Remux) {
                         val remuxedOut = File(req.workDir, "yt_mp4_${req.taskId}.mp4")
-                        val remuxRes = FfmpegKitEngine.remuxContainer(
-                            taskId = req.taskId,
-                            inputFile = finalVideoFile,
-                            outputFile = remuxedOut,
-                            targetContainer = VideoContainerOption.MP4,
-                            expectedDurationMs = probe.durationMs
-                        ) { frac ->
-                            onProgress(TransferProgress(0.86f + frac * 0.12f, "Encoding AAC MP4", null))
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.86f,
+                                speedLabel = "Encoding AAC MP4",
+                                stage = DownloadStage.PROCESSING,
+                                statusMessage = "Finalizing MP4 container…"
+                            )
+                        )
+                        val remuxRes = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                            FfmpegKitEngine.remuxContainer(
+                                taskId = req.taskId,
+                                inputFile = finalVideoFile,
+                                outputFile = remuxedOut,
+                                targetContainer = VideoContainerOption.MP4,
+                                expectedDurationMs = probe.durationMs,
+                                timeoutSeconds = MUX_TIMEOUT_SEC
+                            ) { frac ->
+                                onProgress(
+                                    TransferProgress(
+                                        fraction = 0.86f + frac * 0.10f,
+                                        speedLabel = "Encoding AAC MP4",
+                                        stage = DownloadStage.PROCESSING,
+                                        statusMessage = "Finalizing MP4 container…"
+                                    )
+                                )
+                            }
                         }
                         if (remuxRes.isSuccess) {
                             finalVideoFile = remuxRes.getOrThrow()
@@ -434,6 +524,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
 
         // Route 3 Fallback: Pure-Kotlin resolver + parallel Range downloader + FFmpegKit mux
         onRouteSelected(ExtractionRoute.DIRECT_STREAM)
+        onProgress(TransferProgress(0.04f, "Fallback", null, stage = DownloadStage.RESOLVING, statusMessage = "Trying direct resolver fallback…"))
         val fallbackRes = executeLegacyFallback(req, effectiveContainer, onProgress)
         if (fallbackRes.isSuccess) return@withContext fallbackRes
 
@@ -450,8 +541,15 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         effectiveContainer: VideoContainerOption,
         onProgress: (TransferProgress) -> Unit
     ): Result<HybridDownloadOutput> {
-        return runCatching {
-            onProgress(TransferProgress(0.03f, "Resolving streams", null))
+        return try {
+            onProgress(
+                TransferProgress(
+                    fraction = 0.03f,
+                    speedLabel = "Resolving streams",
+                    stage = DownloadStage.RESOLVING,
+                    statusMessage = "Resolving streams (yt-dlp)…"
+                )
+            )
             val streams = ytDlpEngine.extractDirectStreams(
                 url = req.url,
                 preset = req.preset,
@@ -468,16 +566,23 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 val audioUrl = streams.audioUrl ?: error("No direct audio URL")
                 val rawAudio = File(req.workDir, "yt_accel_audio_${req.taskId}.${streams.audioExtension ?: "m4a"}")
                 downloadFileAccelerated(req.taskId, audioUrl, streams.audioHeaders, rawAudio) { tp ->
-                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f))
+                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
 
                 val rawExt = rawAudio.extension.lowercase()
                 val alreadyMatches = rawExt == targetAudioFormat.ext ||
                     (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
                 val finalAudio = if (!alreadyMatches) {
-                    onProgress(TransferProgress(0.81f, "Converting to ${targetAudioFormat.ext.uppercase()}", null))
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.81f,
+                            speedLabel = "Converting to ${targetAudioFormat.ext.uppercase()}",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                        )
+                    )
                     val out = File(req.workDir, "yt_accel_final_${req.taskId}.${targetAudioFormat.ext}")
-                    kotlinx.coroutines.withTimeout(65_000L) {
+                    runFfmpegWithTimeout(req.taskId, AUDIO_CONVERT_TIMEOUT_SEC) {
                         FfmpegKitEngine.convertOrExtractAudio(
                             taskId = req.taskId,
                             inputFile = rawAudio,
@@ -486,33 +591,49 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                             mp3Bitrate = req.mp3Bitrate,
                             title = if (req.embedMetadata) streams.title else null,
                             artist = if (req.embedMetadata) streams.artist else null,
-                            expectedDurationMs = streams.durationSec * 1000L
+                            expectedDurationMs = streams.durationSec * 1000L,
+                            timeoutSeconds = AUDIO_CONVERT_TIMEOUT_SEC
                         ) { frac ->
-                            onProgress(TransferProgress(0.81f + frac * 0.16f, "Converting", null))
+                            onProgress(
+                                TransferProgress(
+                                    fraction = 0.81f + frac * 0.16f,
+                                    speedLabel = "Converting",
+                                    stage = DownloadStage.PROCESSING,
+                                    statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                                )
+                            )
                         }
                     }.getOrElse { err ->
+                        runCatching { out.delete() }
                         throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
                     }
                 } else {
                     rawAudio
                 }
-                onProgress(TransferProgress(0.98f, "Finalizing", null))
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.96f,
+                        speedLabel = "Saving",
+                        stage = DownloadStage.SAVING,
+                        statusMessage = "Fetching cover art…"
+                    )
+                )
                 val thumbFile = if (req.saveThumbnail && !streams.thumbnailUrl.isNullOrBlank()) {
-                    kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                        downloadThumbnailToWorkDir(req.workDir, req.taskId, streams.thumbnailUrl)
-                    }
+                    downloadThumbnailTimed(req.workDir, req.taskId, streams.thumbnailUrl)
                 } else null
 
-                return@runCatching HybridDownloadOutput(
-                    file = finalAudio,
-                    title = streams.title,
-                    artist = streams.artist,
-                    extension = targetAudioFormat.ext,
-                    isVideo = false,
-                    route = ExtractionRoute.YTDLP_UNIVERSAL,
-                    codecBadge = targetAudioFormat.ext.uppercase(),
-                    thumbnailFile = thumbFile,
-                    durationMs = streams.durationSec * 1000L
+                return Result.success(
+                    HybridDownloadOutput(
+                        file = finalAudio,
+                        title = streams.title,
+                        artist = streams.artist,
+                        extension = targetAudioFormat.ext,
+                        isVideo = false,
+                        route = ExtractionRoute.YTDLP_UNIVERSAL,
+                        codecBadge = targetAudioFormat.ext.uppercase(),
+                        thumbnailFile = thumbFile,
+                        durationMs = streams.durationSec * 1000L
+                    )
                 )
             }
 
@@ -530,7 +651,14 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 fun emitCombined() {
                     synchronized(progressLock) {
                         val combined = (videoFrac * 0.78f + audioFrac * 0.22f).coerceIn(0f, 1f)
-                        onProgress(TransferProgress(0.05f + combined * 0.79f, latestSpeed, latestEta))
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.05f + combined * 0.79f,
+                                speedLabel = latestSpeed,
+                                etaLabel = latestEta,
+                                stage = DownloadStage.DOWNLOADING
+                            )
+                        )
                     }
                 }
 
@@ -565,39 +693,59 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     audioCodecBadge = audioBadge,
                     audioExtension = rawAudio.extension
                 )
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.84f,
+                        speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                        stage = DownloadStage.PROCESSING,
+                        statusMessage = "Merging video and audio…"
+                    )
+                )
                 val thumbFile = if (req.saveThumbnail && !streams.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, streams.thumbnailUrl)
+                    downloadThumbnailTimed(req.workDir, req.taskId, streams.thumbnailUrl)
                 } else null
                 val muxedOut = File(req.workDir, "yt_accel_muxed_${req.taskId}.${muxContainer.ext}")
-                val muxed = FfmpegKitEngine.muxStreams(
-                    taskId = req.taskId,
-                    videoFile = rawVideo,
-                    audioFile = rawAudio,
-                    outputFile = muxedOut,
-                    container = muxContainer,
-                    thumbnailFile = thumbFile,
-                    title = if (req.embedMetadata) streams.title else null,
-                    artist = if (req.embedMetadata) streams.artist else null,
-                    expectedDurationMs = streams.durationSec * 1000L
-                ) { frac ->
-                    onProgress(TransferProgress(0.84f + frac * 0.14f, "Muxing ${muxContainer.ext.uppercase()}", null))
+                val muxed = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                    FfmpegKitEngine.muxStreams(
+                        taskId = req.taskId,
+                        videoFile = rawVideo,
+                        audioFile = rawAudio,
+                        outputFile = muxedOut,
+                        container = muxContainer,
+                        thumbnailFile = thumbFile,
+                        title = if (req.embedMetadata) streams.title else null,
+                        artist = if (req.embedMetadata) streams.artist else null,
+                        expectedDurationMs = streams.durationSec * 1000L,
+                        timeoutSeconds = MUX_TIMEOUT_SEC
+                    ) { frac ->
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.84f + frac * 0.14f,
+                                speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                                stage = DownloadStage.PROCESSING,
+                                statusMessage = "Merging video and audio…"
+                            )
+                        )
+                    }
                 }.getOrThrow()
 
-                HybridDownloadOutput(
-                    file = muxed,
-                    title = streams.title,
-                    artist = streams.artist,
-                    extension = muxContainer.ext,
-                    isVideo = true,
-                    route = ExtractionRoute.YTDLP_UNIVERSAL,
-                    codecBadge = videoBadge ?: muxContainer.ext.uppercase(),
-                    thumbnailFile = thumbFile,
-                    durationMs = streams.durationSec * 1000L,
-                    channelAvatarUrl = streams.channelAvatarUrl
+                Result.success(
+                    HybridDownloadOutput(
+                        file = muxed,
+                        title = streams.title,
+                        artist = streams.artist,
+                        extension = muxContainer.ext,
+                        isVideo = true,
+                        route = ExtractionRoute.YTDLP_UNIVERSAL,
+                        codecBadge = videoBadge ?: muxContainer.ext.uppercase(),
+                        thumbnailFile = thumbFile,
+                        durationMs = streams.durationSec * 1000L,
+                        channelAvatarUrl = streams.channelAvatarUrl
+                    )
                 )
             } else {
                 downloadFileAccelerated(req.taskId, videoUrl, streams.videoHeaders, rawVideo) { tp ->
-                    onProgress(tp.copy(fraction = 0.05f + tp.fraction * 0.85f))
+                    onProgress(tp.copy(fraction = 0.05f + tp.fraction * 0.85f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
                 var finalFile = rawVideo
                 var outExt = rawVideo.extension.lowercase().ifBlank { effectiveContainer.ext }
@@ -611,14 +759,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 )
                 if (targetContainer == VideoContainerOption.MKV && outExt != "mkv") {
                     val mkvOut = File(req.workDir, "yt_accel_mkv_${req.taskId}.mkv")
-                    val mkvRes = FfmpegKitEngine.remuxContainer(
-                        taskId = req.taskId,
-                        inputFile = rawVideo,
-                        outputFile = mkvOut,
-                        targetContainer = VideoContainerOption.MKV,
-                        expectedDurationMs = streams.durationSec * 1000L
-                    ) { frac ->
-                        onProgress(TransferProgress(0.90f + frac * 0.08f, "Remuxing MKV", null))
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.90f,
+                            speedLabel = "Remuxing MKV",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Remuxing to MKV…"
+                        )
+                    )
+                    val mkvRes = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                        FfmpegKitEngine.remuxContainer(
+                            taskId = req.taskId,
+                            inputFile = rawVideo,
+                            outputFile = mkvOut,
+                            targetContainer = VideoContainerOption.MKV,
+                            expectedDurationMs = streams.durationSec * 1000L,
+                            timeoutSeconds = MUX_TIMEOUT_SEC
+                        ) { frac ->
+                            onProgress(
+                                TransferProgress(
+                                    fraction = 0.90f + frac * 0.08f,
+                                    speedLabel = "Remuxing MKV",
+                                    stage = DownloadStage.PROCESSING,
+                                    statusMessage = "Remuxing to MKV…"
+                                )
+                            )
+                        }
                     }
                     if (mkvRes.isSuccess) {
                         finalFile = mkvRes.getOrThrow()
@@ -628,14 +794,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     val needsMp4Remux = outExt != "mp4" || (probe.audioCodecBadge != null && probe.audioCodecBadge != "AAC")
                     if (needsMp4Remux) {
                         val remuxedOut = File(req.workDir, "yt_accel_mp4_${req.taskId}.mp4")
-                        val remuxRes = FfmpegKitEngine.remuxContainer(
-                            taskId = req.taskId,
-                            inputFile = rawVideo,
-                            outputFile = remuxedOut,
-                            targetContainer = VideoContainerOption.MP4,
-                            expectedDurationMs = streams.durationSec * 1000L
-                        ) { frac ->
-                            onProgress(TransferProgress(0.90f + frac * 0.08f, "Encoding AAC MP4", null))
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.90f,
+                                speedLabel = "Encoding AAC MP4",
+                                stage = DownloadStage.PROCESSING,
+                                statusMessage = "Finalizing MP4 container…"
+                            )
+                        )
+                        val remuxRes = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                            FfmpegKitEngine.remuxContainer(
+                                taskId = req.taskId,
+                                inputFile = rawVideo,
+                                outputFile = remuxedOut,
+                                targetContainer = VideoContainerOption.MP4,
+                                expectedDurationMs = streams.durationSec * 1000L,
+                                timeoutSeconds = MUX_TIMEOUT_SEC
+                            ) { frac ->
+                                onProgress(
+                                    TransferProgress(
+                                        fraction = 0.90f + frac * 0.08f,
+                                        speedLabel = "Encoding AAC MP4",
+                                        stage = DownloadStage.PROCESSING,
+                                        statusMessage = "Finalizing MP4 container…"
+                                    )
+                                )
+                            }
                         }
                         if (remuxRes.isSuccess) {
                             finalFile = remuxRes.getOrThrow()
@@ -644,20 +828,27 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     }
                 }
                 val thumbFile = if (req.saveThumbnail && !streams.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, streams.thumbnailUrl)
+                    downloadThumbnailTimed(req.workDir, req.taskId, streams.thumbnailUrl)
                 } else null
-                HybridDownloadOutput(
-                    file = finalFile,
-                    title = streams.title,
-                    artist = streams.artist,
-                    extension = outExt,
-                    isVideo = true,
-                    route = ExtractionRoute.YTDLP_UNIVERSAL,
-                    codecBadge = streams.videoCodecBadge ?: probe.videoCodecBadge ?: outExt.uppercase(),
-                    thumbnailFile = thumbFile,
-                    durationMs = maxOf(streams.durationSec * 1000L, probe.durationMs)
+                Result.success(
+                    HybridDownloadOutput(
+                        file = finalFile,
+                        title = streams.title,
+                        artist = streams.artist,
+                        extension = outExt,
+                        isVideo = true,
+                        route = ExtractionRoute.YTDLP_UNIVERSAL,
+                        codecBadge = streams.videoCodecBadge ?: probe.videoCodecBadge ?: outExt.uppercase(),
+                        thumbnailFile = thumbFile,
+                        durationMs = maxOf(streams.durationSec * 1000L, probe.durationMs)
+                    )
                 )
             }
+        } catch (ce: CancellationException) {
+            FfmpegKitEngine.cancelTask(req.taskId)
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -667,7 +858,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         effectiveContainer: VideoContainerOption,
         onProgress: (TransferProgress) -> Unit
     ): Result<HybridDownloadOutput> {
-        return runCatching {
+        return try {
             val extracted = newPipeEngine.extractStream(
                 url = req.url,
                 audioOnly = !req.preset.isVideo,
@@ -684,16 +875,23 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 val audioUrl = extracted.audioUrl ?: error("No audio URL returned")
                 val rawAudio = File(req.workDir, "np_audio_${req.taskId}.${extracted.audioExtension ?: "webm"}")
                 downloadFileAccelerated(req.taskId, audioUrl, emptyMap(), rawAudio) { tp ->
-                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f))
+                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
 
                 val rawExt = rawAudio.extension.lowercase()
                 val alreadyMatches = rawExt == targetAudioFormat.ext ||
                     (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
                 val finalAudio = if (!alreadyMatches) {
-                    onProgress(TransferProgress(0.81f, "Converting to ${targetAudioFormat.ext.uppercase()}", null))
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.81f,
+                            speedLabel = "Converting to ${targetAudioFormat.ext.uppercase()}",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                        )
+                    )
                     val out = File(req.workDir, "np_final_${req.taskId}.${targetAudioFormat.ext}")
-                    kotlinx.coroutines.withTimeout(65_000L) {
+                    runFfmpegWithTimeout(req.taskId, AUDIO_CONVERT_TIMEOUT_SEC) {
                         FfmpegKitEngine.convertOrExtractAudio(
                             taskId = req.taskId,
                             inputFile = rawAudio,
@@ -702,34 +900,50 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                             mp3Bitrate = req.mp3Bitrate,
                             title = if (req.embedMetadata) extracted.title else null,
                             artist = if (req.embedMetadata) extracted.uploader else null,
-                            expectedDurationMs = extracted.durationSec * 1000L
+                            expectedDurationMs = extracted.durationSec * 1000L,
+                            timeoutSeconds = AUDIO_CONVERT_TIMEOUT_SEC
                         ) { frac ->
-                            onProgress(TransferProgress(0.81f + frac * 0.16f, "Converting", null))
+                            onProgress(
+                                TransferProgress(
+                                    fraction = 0.81f + frac * 0.16f,
+                                    speedLabel = "Converting",
+                                    stage = DownloadStage.PROCESSING,
+                                    statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
+                                )
+                            )
                         }
                     }.getOrElse { err ->
+                        runCatching { out.delete() }
                         throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
                     }
                 } else {
                     rawAudio
                 }
-                onProgress(TransferProgress(0.98f, "Finalizing", null))
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.96f,
+                        speedLabel = "Saving",
+                        stage = DownloadStage.SAVING,
+                        statusMessage = "Fetching cover art…"
+                    )
+                )
                 val thumbFile = if (req.saveThumbnail && !extracted.thumbnailUrl.isNullOrBlank()) {
-                    kotlinx.coroutines.withTimeoutOrNull(15_000L) {
-                        downloadThumbnailToWorkDir(req.workDir, req.taskId, extracted.thumbnailUrl)
-                    }
+                    downloadThumbnailTimed(req.workDir, req.taskId, extracted.thumbnailUrl)
                 } else null
 
-                return@runCatching HybridDownloadOutput(
-                    file = finalAudio,
-                    title = extracted.title,
-                    artist = extracted.uploader,
-                    extension = targetAudioFormat.ext,
-                    isVideo = false,
-                    route = ExtractionRoute.NEWPIPE_FAST,
-                    codecBadge = targetAudioFormat.ext.uppercase(),
-                    thumbnailFile = thumbFile,
-                    durationMs = extracted.durationSec * 1000L,
-                    channelAvatarUrl = extracted.channelAvatarUrl
+                return Result.success(
+                    HybridDownloadOutput(
+                        file = finalAudio,
+                        title = extracted.title,
+                        artist = extracted.uploader,
+                        extension = targetAudioFormat.ext,
+                        isVideo = false,
+                        route = ExtractionRoute.NEWPIPE_FAST,
+                        codecBadge = targetAudioFormat.ext.uppercase(),
+                        thumbnailFile = thumbFile,
+                        durationMs = extracted.durationSec * 1000L,
+                        channelAvatarUrl = extracted.channelAvatarUrl
+                    )
                 )
             }
 
@@ -748,7 +962,14 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 fun emitCombined() {
                     synchronized(progressLock) {
                         val combined = (videoFrac * 0.78f + audioFrac * 0.22f).coerceIn(0f, 1f)
-                        onProgress(TransferProgress(0.05f + combined * 0.79f, latestSpeed, latestEta))
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.05f + combined * 0.79f,
+                                speedLabel = latestSpeed,
+                                etaLabel = latestEta,
+                                stage = DownloadStage.DOWNLOADING
+                            )
+                        )
                     }
                 }
 
@@ -789,59 +1010,94 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     audioCodecBadge = extracted.audioCodecBadge,
                     audioExtension = rawAudio.extension
                 )
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.84f,
+                        speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                        stage = DownloadStage.PROCESSING,
+                        statusMessage = "Merging video and audio…"
+                    )
+                )
                 val thumbFile = if (req.saveThumbnail && !extracted.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, extracted.thumbnailUrl)
+                    downloadThumbnailTimed(req.workDir, req.taskId, extracted.thumbnailUrl)
                 } else null
                 val muxedOut = File(req.workDir, "np_muxed_${req.taskId}.${muxContainer.ext}")
-                val muxed = FfmpegKitEngine.muxStreams(
-                    taskId = req.taskId,
-                    videoFile = rawVideo,
-                    audioFile = rawAudio,
-                    outputFile = muxedOut,
-                    container = muxContainer,
-                    subtitleFile = subFile,
-                    thumbnailFile = thumbFile,
-                    title = if (req.embedMetadata) extracted.title else null,
-                    artist = if (req.embedMetadata) extracted.uploader else null,
-                    expectedDurationMs = extracted.durationSec * 1000L
-                ) { frac ->
-                    onProgress(TransferProgress(0.84f + frac * 0.14f, "Muxing ${muxContainer.ext.uppercase()}", null))
+                val muxed = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
+                    FfmpegKitEngine.muxStreams(
+                        taskId = req.taskId,
+                        videoFile = rawVideo,
+                        audioFile = rawAudio,
+                        outputFile = muxedOut,
+                        container = muxContainer,
+                        subtitleFile = subFile,
+                        thumbnailFile = thumbFile,
+                        title = if (req.embedMetadata) extracted.title else null,
+                        artist = if (req.embedMetadata) extracted.uploader else null,
+                        expectedDurationMs = extracted.durationSec * 1000L,
+                        timeoutSeconds = MUX_TIMEOUT_SEC
+                    ) { frac ->
+                        onProgress(
+                            TransferProgress(
+                                fraction = 0.84f + frac * 0.14f,
+                                speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                                stage = DownloadStage.PROCESSING,
+                                statusMessage = "Merging video and audio…"
+                            )
+                        )
+                    }
                 }.getOrThrow()
 
                 val badge = extracted.videoCodecBadge ?: muxContainer.ext.uppercase()
-                HybridDownloadOutput(
-                    file = muxed,
-                    title = extracted.title,
-                    artist = extracted.uploader,
-                    extension = muxContainer.ext,
-                    isVideo = true,
-                    route = ExtractionRoute.NEWPIPE_FAST,
-                    codecBadge = badge,
-                    thumbnailFile = thumbFile,
-                    durationMs = extracted.durationSec * 1000L,
-                    channelAvatarUrl = extracted.channelAvatarUrl
+                Result.success(
+                    HybridDownloadOutput(
+                        file = muxed,
+                        title = extracted.title,
+                        artist = extracted.uploader,
+                        extension = muxContainer.ext,
+                        isVideo = true,
+                        route = ExtractionRoute.NEWPIPE_FAST,
+                        codecBadge = badge,
+                        thumbnailFile = thumbFile,
+                        durationMs = extracted.durationSec * 1000L,
+                        channelAvatarUrl = extracted.channelAvatarUrl
+                    )
                 )
             } else {
                 downloadFileAccelerated(req.taskId, videoUrl, emptyMap(), rawVideo) { tp ->
-                    onProgress(tp.copy(fraction = 0.05f + tp.fraction * 0.90f))
+                    onProgress(tp.copy(fraction = 0.05f + tp.fraction * 0.90f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
                 val outExt = rawVideo.extension.lowercase().ifBlank { effectiveContainer.ext }
+                onProgress(
+                    TransferProgress(
+                        fraction = 0.96f,
+                        speedLabel = "Saving",
+                        stage = DownloadStage.SAVING,
+                        statusMessage = "Fetching cover art…"
+                    )
+                )
                 val thumbFile = if (req.saveThumbnail && !extracted.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, extracted.thumbnailUrl)
+                    downloadThumbnailTimed(req.workDir, req.taskId, extracted.thumbnailUrl)
                 } else null
-                HybridDownloadOutput(
-                    file = rawVideo,
-                    title = extracted.title,
-                    artist = extracted.uploader,
-                    extension = outExt,
-                    isVideo = true,
-                    route = ExtractionRoute.NEWPIPE_FAST,
-                    codecBadge = extracted.videoCodecBadge ?: outExt.uppercase(),
-                    thumbnailFile = thumbFile,
-                    durationMs = extracted.durationSec * 1000L,
-                    channelAvatarUrl = extracted.channelAvatarUrl
+                Result.success(
+                    HybridDownloadOutput(
+                        file = rawVideo,
+                        title = extracted.title,
+                        artist = extracted.uploader,
+                        extension = outExt,
+                        isVideo = true,
+                        route = ExtractionRoute.NEWPIPE_FAST,
+                        codecBadge = extracted.videoCodecBadge ?: outExt.uppercase(),
+                        thumbnailFile = thumbFile,
+                        durationMs = extracted.durationSec * 1000L,
+                        channelAvatarUrl = extracted.channelAvatarUrl
+                    )
                 )
             }
+        } catch (ce: CancellationException) {
+            FfmpegKitEngine.cancelTask(req.taskId)
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 
@@ -975,6 +1231,37 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             AudioFormatPref.FLAC -> AudioTargetFormat.FLAC
             AudioFormatPref.M4A,
             AudioFormatPref.NOT_SPECIFIED -> AudioTargetFormat.M4A
+        }
+    }
+
+    private suspend fun <T> runFfmpegWithTimeout(
+        taskId: String,
+        timeoutSeconds: Long,
+        block: suspend () -> Result<T>
+    ): Result<T> {
+        val wallTimeoutMs = (timeoutSeconds + 10L) * 1000L
+        return try {
+            withTimeout(wallTimeoutMs) {
+                block()
+            }
+        } catch (_: TimeoutCancellationException) {
+            FfmpegKitEngine.cancelTask(taskId)
+            Result.failure(IllegalStateException("Media processing timed out after ${timeoutSeconds}s"))
+        } catch (ce: CancellationException) {
+            FfmpegKitEngine.cancelTask(taskId)
+            throw ce
+        }
+    }
+
+    private suspend fun downloadThumbnailTimed(workDir: File, taskId: String, thumbUrl: String): File? {
+        return try {
+            withTimeoutOrNull(THUMBNAIL_TIMEOUT_MS) {
+                downloadThumbnailToWorkDir(workDir, taskId, thumbUrl)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
         }
     }
 

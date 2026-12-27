@@ -184,11 +184,8 @@ object SpotifyTrackResolver {
         item: SpotifyDownloadItem,
         outputUriString: String,
     ): TaggingOutcome = withContext(Dispatchers.IO) {
-        val outcome = withTimeoutOrNull(AUTOTAG_TIMEOUT_MS) {
-            runCatching {
-                val safeArtwork = if (!item.artworkUrl.isNullOrBlank()) {
-                    withTimeoutOrNull(COVER_ART_TIMEOUT_MS) { item.artworkUrl }
-                } else null
+        try {
+            val outcome = withTimeoutOrNull(AUTOTAG_TIMEOUT_MS) {
                 val uri = Uri.parse(outputUriString)
                 val track = MediaTrack(
                     id = "sp_${item.id}",
@@ -200,7 +197,7 @@ object SpotifyTrackResolver {
                     mediaType = MediaType.AUDIO,
                     mimeType = "audio/mpeg",
                     source = MediaSource.LOCAL,
-                    artworkUriString = safeArtwork,
+                    artworkUriString = item.artworkUrl?.takeIf { it.isNotBlank() },
                     dateAdded = System.currentTimeMillis(),
                 )
                 AutoTagEngine.autoTagAndEmbed(
@@ -209,11 +206,12 @@ object SpotifyTrackResolver {
                     saveToFile = true,
                 )
             }
-        }
-        when {
-            outcome == null -> TaggingOutcome.Skipped("Auto-tag timed out")
-            outcome.isFailure -> TaggingOutcome.Skipped(outcome.exceptionOrNull()?.message ?: "Auto-tag failed")
-            else -> TaggingOutcome.Tagged
+            if (outcome == null) TaggingOutcome.Skipped("Auto-tag timed out after ${AUTOTAG_TIMEOUT_MS / 1000L}s")
+            else TaggingOutcome.Tagged
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            TaggingOutcome.Skipped(t.message ?: "Auto-tag failed")
         }
     }
 

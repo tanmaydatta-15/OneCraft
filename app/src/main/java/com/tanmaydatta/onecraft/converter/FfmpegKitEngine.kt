@@ -8,7 +8,10 @@ import com.tanmaydatta.onecraft.data.model.AudioTargetFormat
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.yausername.ffmpeg.FFmpeg
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -305,8 +308,10 @@ object FfmpegKitEngine {
         title: String? = null,
         artist: String? = null,
         expectedDurationMs: Long = 0L,
+        timeoutSeconds: Long = 90L,
         onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         val primaryArgs = buildMuxArgs(
             videoFile = videoFile,
             audioFile = audioFile,
@@ -318,12 +323,13 @@ object FfmpegKitEngine {
             artist = artist,
             reencodeVideoToH264 = false
         )
-        val primary = executeCommand(taskId, primaryArgs, expectedDurationMs, onProgress, outputFile)
+        val primary = executeCommand(taskId, primaryArgs, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
         if (primary.isSuccess) return@withContext primary
         val errMsg = primary.exceptionOrNull()?.message.orEmpty()
-        if (errMsg.contains("Cancelled", ignoreCase = true)) {
+        if (errMsg.contains("Cancelled", ignoreCase = true) || errMsg.contains("timed out", ignoreCase = true)) {
             return@withContext primary
         }
+        currentCoroutineContext().ensureActive()
 
         // If thumbnail attachment failed on an exotic stream, retry cleanly without thumbnail first
         if (thumbnailFile != null) {
@@ -338,13 +344,18 @@ object FfmpegKitEngine {
                 artist = artist,
                 reencodeVideoToH264 = false
             )
-            val noThumbRes = executeCommand(taskId, noThumbArgs, expectedDurationMs, onProgress, outputFile)
+            val noThumbRes = executeCommand(taskId, noThumbArgs, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
             if (noThumbRes.isSuccess || container != VideoContainerOption.MP4) {
+                return@withContext noThumbRes
+            }
+            val ntErr = noThumbRes.exceptionOrNull()?.message.orEmpty()
+            if (ntErr.contains("Cancelled", ignoreCase = true) || ntErr.contains("timed out", ignoreCase = true)) {
                 return@withContext noThumbRes
             }
         } else if (container != VideoContainerOption.MP4) {
             return@withContext primary
         }
+        currentCoroutineContext().ensureActive()
 
         val fallbackArgs = buildMuxArgs(
             videoFile = videoFile,
@@ -357,7 +368,7 @@ object FfmpegKitEngine {
             artist = artist,
             reencodeVideoToH264 = true
         )
-        executeCommand(taskId, fallbackArgs, expectedDurationMs, onProgress, outputFile)
+        executeCommand(taskId, fallbackArgs, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
     }
 
     /**
@@ -408,8 +419,10 @@ object FfmpegKitEngine {
         outputFile: File,
         targetContainer: VideoContainerOption,
         expectedDurationMs: Long = 0L,
+        timeoutSeconds: Long = 90L,
         onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         if (targetContainer == VideoContainerOption.MP4) {
             val mp4Args = listOf(
                 "-y",
@@ -422,10 +435,13 @@ object FfmpegKitEngine {
                 "-movflags", "+faststart",
                 outputFile.absolutePath
             )
-            val mp4Res = executeCommand(taskId, mp4Args, expectedDurationMs, onProgress, outputFile)
+            val mp4Res = executeCommand(taskId, mp4Args, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
             if (mp4Res.isSuccess) return@withContext mp4Res
             val errMsg = mp4Res.exceptionOrNull()?.message.orEmpty()
-            if (errMsg.contains("Cancelled", ignoreCase = true)) return@withContext mp4Res
+            if (errMsg.contains("Cancelled", ignoreCase = true) || errMsg.contains("timed out", ignoreCase = true)) {
+                return@withContext mp4Res
+            }
+            currentCoroutineContext().ensureActive()
 
             val h264Fallback = listOf(
                 "-y",
@@ -440,7 +456,7 @@ object FfmpegKitEngine {
                 "-movflags", "+faststart",
                 outputFile.absolutePath
             )
-            return@withContext executeCommand(taskId, h264Fallback, expectedDurationMs, onProgress, outputFile)
+            return@withContext executeCommand(taskId, h264Fallback, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
         }
 
         val copyArgs = listOf(
@@ -452,8 +468,13 @@ object FfmpegKitEngine {
             "-c:a", "copy",
             outputFile.absolutePath
         )
-        val copyRes = executeCommand(taskId, copyArgs, expectedDurationMs, onProgress, outputFile)
+        val copyRes = executeCommand(taskId, copyArgs, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
         if (copyRes.isSuccess) return@withContext copyRes
+        val copyErr = copyRes.exceptionOrNull()?.message.orEmpty()
+        if (copyErr.contains("Cancelled", ignoreCase = true) || copyErr.contains("timed out", ignoreCase = true)) {
+            return@withContext copyRes
+        }
+        currentCoroutineContext().ensureActive()
 
         val fallbackAudioCodec = if (targetContainer == VideoContainerOption.MKV) "libopus" else "aac"
         val fallbackArgs = listOf(
@@ -466,7 +487,7 @@ object FfmpegKitEngine {
             "-b:a", "192k",
             outputFile.absolutePath
         )
-        executeCommand(taskId, fallbackArgs, expectedDurationMs, onProgress, outputFile)
+        executeCommand(taskId, fallbackArgs, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
     }
 
     suspend fun transcodeVideo(
@@ -545,8 +566,10 @@ object FfmpegKitEngine {
         title: String? = null,
         artist: String? = null,
         expectedDurationMs: Long = 0L,
+        timeoutSeconds: Long = 60L,
         onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         val args = mutableListOf("-y", "-i", inputFile.absolutePath, "-vn")
         val opusKbps = (mp3Bitrate.kbps ?: 192).coerceIn(96, 320)
         when (targetFormat) {
@@ -569,7 +592,7 @@ object FfmpegKitEngine {
         if (!artist.isNullOrBlank()) args += listOf("-metadata", "artist=$artist")
         args += outputFile.absolutePath
 
-        executeCommand(taskId, args, expectedDurationMs, onProgress, outputFile)
+        executeCommand(taskId, args, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
     }
 
     suspend fun remuxHlsToFile(
@@ -577,14 +600,16 @@ object FfmpegKitEngine {
         hlsUrl: String,
         outputFile: File,
         container: VideoContainerOption,
+        timeoutSeconds: Long = 120L,
         onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
         val args = mutableListOf("-y", "-i", hlsUrl, "-c", "copy")
         if (container == VideoContainerOption.MP4) {
             args += listOf("-bsf:a", "aac_adtstoasc", "-movflags", "+faststart")
         }
         args += outputFile.absolutePath
-        executeCommand(taskId, args, 0L, onProgress, outputFile)
+        executeCommand(taskId, args, 0L, onProgress, outputFile, timeoutSeconds)
     }
 
     suspend fun executeRawArgs(
@@ -592,9 +617,11 @@ object FfmpegKitEngine {
         args: List<String>,
         outputFile: File,
         expectedDurationMs: Long = 0L,
+        timeoutSeconds: Long = 60L,
         onProgress: (Float) -> Unit = {}
     ): Result<File> = withContext(Dispatchers.IO) {
-        executeCommand(taskId, args, expectedDurationMs, onProgress, outputFile)
+        currentCoroutineContext().ensureActive()
+        executeCommand(taskId, args, expectedDurationMs, onProgress, outputFile, timeoutSeconds)
     }
 
     private fun executeCommand(
@@ -605,11 +632,11 @@ object FfmpegKitEngine {
         outputFile: File,
         timeoutSeconds: Long = 60L
     ): Result<File> {
-        return runCatching {
+        return try {
             if (!ensureInitialized()) {
-                error(initFailureReason ?: "FFmpeg binary unavailable on this device")
+                return Result.failure(IllegalStateException(initFailureReason ?: "FFmpeg binary unavailable on this device"))
             }
-            val bin = resolvedFfmpegBinary ?: error("FFmpeg binary path missing")
+            val bin = resolvedFfmpegBinary ?: return Result.failure(IllegalStateException("FFmpeg binary path missing"))
             val command = buildList {
                 add(bin.absolutePath)
                 if (args.none { it == "-nostdin" }) {
@@ -656,6 +683,8 @@ object FfmpegKitEngine {
 
             val fullLogs = StringBuilder()
             val tailLogs = ArrayDeque<String>(64)
+            val startMs = System.currentTimeMillis()
+            var lastHeartbeatMs = startMs
             try {
                 BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
                     var line: String?
@@ -676,6 +705,16 @@ object FfmpegKitEngine {
                                 val frac = (currentMs.toFloat() / expectedDurationMs.toFloat()).coerceIn(0.02f, 0.98f)
                                 onProgress(frac)
                             }
+                        } else {
+                            // Emit a bounded elapsed heartbeat when duration metadata is missing so UI never freezes.
+                            val now = System.currentTimeMillis()
+                            if (now - lastHeartbeatMs >= 900L) {
+                                lastHeartbeatMs = now
+                                val elapsedSec = (now - startMs) / 1000f
+                                val pseudoFrac = (0.08f + (elapsedSec / effectiveTimeoutSec.toFloat()) * 0.78f)
+                                    .coerceIn(0.08f, 0.86f)
+                                onProgress(pseudoFrac)
+                            }
                         }
                     }
                 }
@@ -689,11 +728,11 @@ object FfmpegKitEngine {
                 activeProcesses.remove(taskId)
                 if (timedOut.get()) {
                     runCatching { outputFile.delete() }
-                    error("FFmpeg timed out after ${effectiveTimeoutSec}s")
+                    return Result.failure(IllegalStateException("FFmpeg timed out after ${effectiveTimeoutSec}s"))
                 }
                 if (wasCancelled) {
                     runCatching { outputFile.delete() }
-                    error("Cancelled")
+                    return Result.failure(IllegalStateException("Cancelled"))
                 }
                 if (exitCode != 0 || !outputFile.exists() || outputFile.length() <= 256L) {
                     runCatching { outputFile.delete() }
@@ -702,16 +741,23 @@ object FfmpegKitEngine {
                         android.util.Log.e("FfmpegKitEngine", "FFmpeg failed (exit=$exitCode)\n$fullStderr")
                     }
                     val snippet = tailLogs.takeLast(8).joinToString(" ").ifBlank { fullStderr.take(240) }
-                    error("FFmpeg failed (exit $exitCode): $snippet")
+                    return Result.failure(IllegalStateException("FFmpeg failed (exit $exitCode): $snippet"))
                 }
                 onProgress(1f)
-                outputFile
+                Result.success(outputFile)
             } finally {
                 watchdog.cancel(true)
                 scheduler.shutdownNow()
                 activeProcesses.remove(taskId)
                 if (process.isAlive) runCatching { process.destroyForcibly() }
             }
+        } catch (ce: CancellationException) {
+            cancelTask(taskId)
+            runCatching { outputFile.delete() }
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { outputFile.delete() }
+            Result.failure(t)
         }
     }
 }

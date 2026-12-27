@@ -3,10 +3,13 @@ package com.tanmaydatta.onecraft.downloader
 import com.tanmaydatta.onecraft.data.local.AudioFormatPref
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.Headers
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -78,6 +81,10 @@ class NewPipeEngine(
     private val sharedClient: OkHttpClient? = null
 ) {
 
+    companion object {
+        const val DEFAULT_EXTRACT_TIMEOUT_MS = 30_000L
+    }
+
     private val initMutex = Mutex()
 
     @Volatile
@@ -87,6 +94,8 @@ class NewPipeEngine(
         sharedClient ?: OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -97,10 +106,14 @@ class NewPipeEngine(
         if (initialized) return@withContext Result.success(true)
         initMutex.withLock {
             if (initialized) return@withContext Result.success(true)
-            runCatching {
+            try {
                 NewPipe.init(OkHttpNewPipeDownloader(httpClient))
                 initialized = true
-                true
+                Result.success(true)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
         }
     }
@@ -124,24 +137,26 @@ class NewPipeEngine(
         preferredCodec: VideoCodecPreference,
         preferredContainer: VideoContainerOption,
         preferredAudioFormat: AudioFormatPref,
-        includeSubtitles: Boolean
+        includeSubtitles: Boolean,
+        timeoutMs: Long = DEFAULT_EXTRACT_TIMEOUT_MS
     ): Result<NewPipeExtractedStream> = withContext(Dispatchers.IO) {
         ensureInitialized().onFailure { return@withContext Result.failure(it) }
-        runCatching {
-            val service = runCatching { NewPipe.getServiceByUrl(url) }.getOrElse {
-                when {
-                    url.contains("soundcloud.com", true) -> ServiceList.SoundCloud
-                    url.contains("bandcamp.com", true) -> ServiceList.Bandcamp
-                    url.contains("youtube.com", true) || url.contains("youtu.be", true) -> ServiceList.YouTube
-                    else -> error("URL not supported by NewPipeExtractor fast path")
+        try {
+            val extracted = withTimeout(timeoutMs) {
+                val service = runCatching { NewPipe.getServiceByUrl(url) }.getOrElse {
+                    when {
+                        url.contains("soundcloud.com", true) -> ServiceList.SoundCloud
+                        url.contains("bandcamp.com", true) -> ServiceList.Bandcamp
+                        url.contains("youtube.com", true) || url.contains("youtu.be", true) -> ServiceList.YouTube
+                        else -> error("URL not supported by NewPipeExtractor fast path")
+                    }
                 }
-            }
 
-            val info = StreamInfo.getInfo(service, url)
-            val title = info.name?.takeIf { it.isNotBlank() } ?: "OneCraft Media"
-            val uploader = info.uploaderName?.takeIf { it.isNotBlank() } ?: service.serviceInfo.name
+                val info = StreamInfo.getInfo(service, url)
+                val title = info.name?.takeIf { it.isNotBlank() } ?: "OneCraft Media"
+                val uploader = info.uploaderName?.takeIf { it.isNotBlank() } ?: service.serviceInfo.name
 
-            val audioStreams = info.audioStreams.orEmpty().filter { !it.content.isNullOrBlank() }
+                val audioStreams = info.audioStreams.orEmpty().filter { !it.content.isNullOrBlank() }
             val preferOpus = preferredAudioFormat == AudioFormatPref.OPUS ||
                 (!audioOnly && preferredContainer != VideoContainerOption.MP4)
 
@@ -163,9 +178,9 @@ class NewPipeEngine(
                 ?.url
                 ?.takeIf { it.isNotBlank() }
 
-            if (audioOnly) {
+            val extractedRes = if (audioOnly) {
                 val chosenAudio = bestAudio ?: error("No audio stream extracted by NewPipeExtractor")
-                return@runCatching NewPipeExtractedStream(
+                NewPipeExtractedStream(
                     title = title,
                     uploader = uploader,
                     serviceName = service.serviceInfo.name,
@@ -181,59 +196,68 @@ class NewPipeEngine(
                     thumbnailUrl = bestThumbUrl,
                     channelAvatarUrl = bestAvatarUrl
                 )
-            }
-
-            val videoOnly = info.videoOnlyStreams.orEmpty().filter { !it.content.isNullOrBlank() }
-            val muxed = info.videoStreams.orEmpty().filter { !it.content.isNullOrBlank() }
-
-            val bestMuxed = muxed
-                .filter { parseHeight(it) <= maxVideoHeightPx || maxVideoHeightPx <= 0 }
-                .maxByOrNull { parseHeight(it) }
-                ?: muxed.maxByOrNull { parseHeight(it) }
-
-            val bestAdaptive = selectBestVideoStream(
-                streams = videoOnly,
-                maxHeight = maxVideoHeightPx,
-                preferredCodec = preferredCodec
-            )
-
-            if (bestAdaptive != null && bestAudio != null) {
-                NewPipeExtractedStream(
-                    title = title,
-                    uploader = uploader,
-                    serviceName = service.serviceInfo.name,
-                    durationSec = info.duration.coerceAtLeast(0L),
-                    videoUrl = bestAdaptive.content,
-                    videoExtension = bestAdaptive.format?.suffix ?: "mp4",
-                    videoCodecBadge = inferVideoCodecBadge(bestAdaptive),
-                    audioUrl = bestAudio.content,
-                    audioExtension = inferAudioExt(bestAudio),
-                    audioCodecBadge = inferAudioCodecBadge(bestAudio),
-                    muxedFallbackUrl = bestMuxed?.content,
-                    subtitleUrl = subtitleUrl,
-                    thumbnailUrl = bestThumbUrl,
-                    channelAvatarUrl = bestAvatarUrl
-                )
-            } else if (bestMuxed != null) {
-                NewPipeExtractedStream(
-                    title = title,
-                    uploader = uploader,
-                    serviceName = service.serviceInfo.name,
-                    durationSec = info.duration.coerceAtLeast(0L),
-                    videoUrl = bestMuxed.content,
-                    videoExtension = bestMuxed.format?.suffix ?: "mp4",
-                    videoCodecBadge = inferVideoCodecBadge(bestMuxed),
-                    audioUrl = null,
-                    audioExtension = null,
-                    audioCodecBadge = "AAC",
-                    muxedFallbackUrl = bestMuxed.content,
-                    subtitleUrl = subtitleUrl,
-                    thumbnailUrl = bestThumbUrl,
-                    channelAvatarUrl = bestAvatarUrl
-                )
             } else {
-                error("No playable video stream extracted by NewPipeExtractor")
+                val videoOnly = info.videoOnlyStreams.orEmpty().filter { !it.content.isNullOrBlank() }
+                val muxed = info.videoStreams.orEmpty().filter { !it.content.isNullOrBlank() }
+
+                val bestMuxed = muxed
+                    .filter { parseHeight(it) <= maxVideoHeightPx || maxVideoHeightPx <= 0 }
+                    .maxByOrNull { parseHeight(it) }
+                    ?: muxed.maxByOrNull { parseHeight(it) }
+
+                val bestAdaptive = selectBestVideoStream(
+                    streams = videoOnly,
+                    maxHeight = maxVideoHeightPx,
+                    preferredCodec = preferredCodec
+                )
+
+                if (bestAdaptive != null && bestAudio != null) {
+                    NewPipeExtractedStream(
+                        title = title,
+                        uploader = uploader,
+                        serviceName = service.serviceInfo.name,
+                        durationSec = info.duration.coerceAtLeast(0L),
+                        videoUrl = bestAdaptive.content,
+                        videoExtension = bestAdaptive.format?.suffix ?: "mp4",
+                        videoCodecBadge = inferVideoCodecBadge(bestAdaptive),
+                        audioUrl = bestAudio.content,
+                        audioExtension = inferAudioExt(bestAudio),
+                        audioCodecBadge = inferAudioCodecBadge(bestAudio),
+                        muxedFallbackUrl = bestMuxed?.content,
+                        subtitleUrl = subtitleUrl,
+                        thumbnailUrl = bestThumbUrl,
+                        channelAvatarUrl = bestAvatarUrl
+                    )
+                } else if (bestMuxed != null) {
+                    NewPipeExtractedStream(
+                        title = title,
+                        uploader = uploader,
+                        serviceName = service.serviceInfo.name,
+                        durationSec = info.duration.coerceAtLeast(0L),
+                        videoUrl = bestMuxed.content,
+                        videoExtension = bestMuxed.format?.suffix ?: "mp4",
+                        videoCodecBadge = inferVideoCodecBadge(bestMuxed),
+                        audioUrl = null,
+                        audioExtension = null,
+                        audioCodecBadge = "AAC",
+                        muxedFallbackUrl = bestMuxed.content,
+                        subtitleUrl = subtitleUrl,
+                        thumbnailUrl = bestThumbUrl,
+                        channelAvatarUrl = bestAvatarUrl
+                    )
+                } else {
+                    error("No playable video stream extracted by NewPipeExtractor")
+                }
             }
+            extractedRes
+            }
+            Result.success(extracted)
+        } catch (_: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Stream extraction timed out after ${timeoutMs / 1000L}s"))
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            Result.failure(t)
         }
     }
 

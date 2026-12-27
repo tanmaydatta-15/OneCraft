@@ -692,14 +692,18 @@ private fun ConcurrentDownloadTaskCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 val telemetry = when (task.status) {
-                    JobStatus.QUEUED -> "Queued..."
-                    JobStatus.PAUSED -> "Paused • Tap Resume to continue"
-                    JobStatus.FAILED -> task.errorMessage ?: "Transfer interrupted"
+                    JobStatus.QUEUED -> task.statusMessage ?: "Queued…"
+                    JobStatus.PAUSED -> task.statusMessage ?: "Paused • Tap Resume to continue"
+                    JobStatus.FAILED -> task.errorMessage ?: task.statusMessage ?: "Transfer failed • Tap Retry"
                     JobStatus.RUNNING -> buildString {
-                        append(task.speedLabel ?: "Downloading...")
+                        append(task.stage.label)
+                        val detail = task.statusMessage?.takeIf {
+                            it.isNotBlank() && !it.equals(task.stage.label, ignoreCase = true)
+                        } ?: task.speedLabel
+                        if (!detail.isNullOrBlank()) append(" • $detail")
                         task.etaLabel?.let { append(" • ETA $it") }
                     }
-                    JobStatus.COMPLETED -> "Completed"
+                    JobStatus.COMPLETED -> task.statusMessage ?: "Completed"
                 }
                 Text(
                     text = telemetry,

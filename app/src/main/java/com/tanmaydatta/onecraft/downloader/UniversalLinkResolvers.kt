@@ -17,8 +17,11 @@ import androidx.compose.runtime.Immutable
 import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -78,10 +81,14 @@ data class InstagramCarouselEntry(
 
 object UniversalLinkResolvers {
 
+    private const val INSPECT_TIMEOUT_MS = 30_000L
+
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(18, TimeUnit.SECONDS)
+            .writeTimeout(12, TimeUnit.SECONDS)
+            .callTimeout(25, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
@@ -224,48 +231,62 @@ object UniversalLinkResolvers {
      */
     suspend fun inspectInstagramCarousel(
         context: Context,
-        url: String
+        url: String,
+        timeoutMs: Long = INSPECT_TIMEOUT_MS
     ): Result<List<InstagramCarouselEntry>> = withContext(Dispatchers.IO) {
-        runCatching {
-            YoutubeDL.getInstance().init(context.applicationContext)
-            val request = YoutubeDLRequest(url.trim()).apply {
-                addOption("--dump-single-json")
-                addOption("--skip-download")
-                addOption("--socket-timeout", "12")
-            }
-            val response = YoutubeDL.getInstance().execute(request, "ig_inspect_${System.currentTimeMillis()}")
-            val raw = response.out.trim()
-            val root = JSONObject(raw)
-            val entries = root.optJSONArray("entries")
-            val results = mutableListOf<InstagramCarouselEntry>()
-            if (entries != null && entries.length() > 0) {
-                for (i in 0 until entries.length()) {
-                    val item = entries.optJSONObject(i) ?: continue
-                    val itemUrl = item.optString("webpage_url").ifBlank { item.optString("url") }.ifBlank { url }
-                    val ext = item.optString("ext").lowercase()
-                    val isVideo = ext in setOf("mp4", "webm", "mov") || item.optDouble("duration", 0.0) > 0.0
+        val procId = "ig_inspect_${System.currentTimeMillis()}"
+        try {
+            val entriesResult = withTimeout(timeoutMs) {
+                YoutubeDL.getInstance().init(context.applicationContext)
+                val request = YoutubeDLRequest(url.trim()).apply {
+                    addOption("--dump-single-json")
+                    addOption("--skip-download")
+                    addOption("--socket-timeout", "12")
+                }
+                val response = YoutubeDL.getInstance().execute(request, procId)
+                val raw = response.out.trim()
+                val root = JSONObject(raw)
+                val entries = root.optJSONArray("entries")
+                val results = mutableListOf<InstagramCarouselEntry>()
+                if (entries != null && entries.length() > 0) {
+                    for (i in 0 until entries.length()) {
+                        val item = entries.optJSONObject(i) ?: continue
+                        val itemUrl = item.optString("webpage_url").ifBlank { item.optString("url") }.ifBlank { url }
+                        val ext = item.optString("ext").lowercase()
+                        val isVideo = ext in setOf("mp4", "webm", "mov") || item.optDouble("duration", 0.0) > 0.0
+                        results += InstagramCarouselEntry(
+                            id = item.optString("id", "ig_$i"),
+                            index = i + 1,
+                            title = item.optString("title", "Carousel Item #${i + 1}").ifBlank { "Carousel Item #${i + 1}" },
+                            url = itemUrl,
+                            thumbnailUrl = item.optString("thumbnail").takeIf { it.isNotBlank() },
+                            isVideo = isVideo
+                        )
+                    }
+                } else {
+                    val ext = root.optString("ext").lowercase()
+                    val isVideo = ext in setOf("mp4", "webm", "mov") || root.optDouble("duration", 0.0) > 0.0
                     results += InstagramCarouselEntry(
-                        id = item.optString("id", "ig_$i"),
-                        index = i + 1,
-                        title = item.optString("title", "Carousel Item #${i + 1}").ifBlank { "Carousel Item #${i + 1}" },
-                        url = itemUrl,
-                        thumbnailUrl = item.optString("thumbnail").takeIf { it.isNotBlank() },
+                        id = root.optString("id", "ig_0"),
+                        index = 1,
+                        title = root.optString("title", "Instagram Media").ifBlank { "Instagram Media" },
+                        url = url.trim(),
+                        thumbnailUrl = root.optString("thumbnail").takeIf { it.isNotBlank() },
                         isVideo = isVideo
                     )
                 }
-            } else {
-                val ext = root.optString("ext").lowercase()
-                val isVideo = ext in setOf("mp4", "webm", "mov") || root.optDouble("duration", 0.0) > 0.0
-                results += InstagramCarouselEntry(
-                    id = root.optString("id", "ig_0"),
-                    index = 1,
-                    title = root.optString("title", "Instagram Media").ifBlank { "Instagram Media" },
-                    url = url.trim(),
-                    thumbnailUrl = root.optString("thumbnail").takeIf { it.isNotBlank() },
-                    isVideo = isVideo
-                )
+                results
             }
-            results
+            Result.success(entriesResult)
+        } catch (_: TimeoutCancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            Result.failure(IllegalStateException("Instagram inspection timed out after ${timeoutMs / 1000L}s"))
+        } catch (ce: CancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            Result.failure(t)
         }
     }
 
@@ -275,19 +296,22 @@ object UniversalLinkResolvers {
      */
     suspend fun inspectFormats(
         context: Context,
-        rawUrl: String
+        rawUrl: String,
+        timeoutMs: Long = INSPECT_TIMEOUT_MS
     ): Result<InspectedMediaFormats> = withContext(Dispatchers.IO) {
-        runCatching {
-            YoutubeDL.getInstance().init(context.applicationContext)
-            val effectiveUrl = if (isPlainSongSearchQuery(rawUrl)) "ytsearch1:${rawUrl.trim()}" else rawUrl.trim()
-            val request = YoutubeDLRequest(effectiveUrl).apply {
-                addOption("--dump-single-json")
-                addOption("--no-playlist")
-                addOption("--skip-download")
-                addOption("--socket-timeout", "15")
-            }
-            val response = YoutubeDL.getInstance().execute(request, "fmt_inspect_${System.currentTimeMillis()}")
-            val rawOut = response.out.trim()
+        val procId = "fmt_inspect_${System.currentTimeMillis()}"
+        try {
+            val inspected = withTimeout(timeoutMs) {
+                YoutubeDL.getInstance().init(context.applicationContext)
+                val effectiveUrl = if (isPlainSongSearchQuery(rawUrl)) "ytsearch1:${rawUrl.trim()}" else rawUrl.trim()
+                val request = YoutubeDLRequest(effectiveUrl).apply {
+                    addOption("--dump-single-json")
+                    addOption("--no-playlist")
+                    addOption("--skip-download")
+                    addOption("--socket-timeout", "15")
+                }
+                val response = YoutubeDL.getInstance().execute(request, procId)
+                val rawOut = response.out.trim()
             val jsonText = rawOut.lineSequence().firstOrNull { it.trim().startsWith("{") } ?: rawOut
             var root = JSONObject(jsonText)
             val entries = root.optJSONArray("entries")
@@ -408,20 +432,31 @@ object UniversalLinkResolvers {
             }
             val safeTitle = OneCraftCoreBridge.sanitizeFilename(title).ifBlank { title }
 
-            InspectedMediaFormats(
-                sourceUrl = effectiveUrl,
-                title = safeTitle,
-                uploader = uploader,
-                durationSec = durationSec,
-                thumbnailUrl = thumbnailUrl,
-                subtitleLanguages = subtitleMap,
-                suggestedVideoId = bestVideo?.formatId,
-                suggestedAudioId = bestAudio?.formatId,
-                suggestedSummary = suggestedSummary,
-                audioFormats = sortedAudio,
-                videoOnlyFormats = sortedVideo,
-                combinedFormats = combinedList.take(8)
-            )
+                InspectedMediaFormats(
+                    sourceUrl = effectiveUrl,
+                    title = safeTitle,
+                    uploader = uploader,
+                    durationSec = durationSec,
+                    thumbnailUrl = thumbnailUrl,
+                    subtitleLanguages = subtitleMap,
+                    suggestedVideoId = bestVideo?.formatId,
+                    suggestedAudioId = bestAudio?.formatId,
+                    suggestedSummary = suggestedSummary,
+                    audioFormats = sortedAudio,
+                    videoOnlyFormats = sortedVideo,
+                    combinedFormats = combinedList.take(8)
+                )
+            }
+            Result.success(inspected)
+        } catch (_: TimeoutCancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            Result.failure(IllegalStateException("Format inspection timed out after ${timeoutMs / 1000L}s"))
+        } catch (ce: CancellationException) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            throw ce
+        } catch (t: Throwable) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
+            Result.failure(t)
         }
     }
 

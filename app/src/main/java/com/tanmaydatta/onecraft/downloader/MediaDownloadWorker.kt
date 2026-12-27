@@ -23,10 +23,12 @@ import com.tanmaydatta.onecraft.data.local.FilenameTemplatePref
 import com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
+import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.MediaType
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.tanmaydatta.onecraft.data.repository.OneCraftRepository
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -57,6 +59,8 @@ class MediaDownloadWorker(
         const val KEY_AUTO_IMPORT = "auto_import"
 
         const val KEY_PROGRESS = "progress"
+        const val KEY_STAGE = "stage"
+        const val KEY_STATUS_MESSAGE = "status_message"
         const val KEY_SPEED = "speed"
         const val KEY_ETA = "eta"
         const val KEY_ENGINE = "engine"
@@ -172,9 +176,12 @@ class MediaDownloadWorker(
                         return@execute
                     }
                     val pct = (tp.fraction * 100f).toInt().coerceIn(0, 99)
+                    val stageStatus = tp.statusMessage ?: tp.speedLabel ?: tp.stage.label
                     setProgressAsync(
                         Data.Builder()
                             .putFloat(KEY_PROGRESS, tp.fraction)
+                            .putString(KEY_STAGE, tp.stage.name)
+                            .putString(KEY_STATUS_MESSAGE, stageStatus)
                             .putString(KEY_SPEED, tp.speedLabel)
                             .putString(KEY_ETA, tp.etaLabel)
                             .putString(KEY_ENGINE, activeRouteBadge)
@@ -185,7 +192,7 @@ class MediaDownloadWorker(
                     val now = System.currentTimeMillis()
                     if (now - lastNotifTime >= 450L) {
                         lastNotifTime = now
-                        updateNotification(initialTitle, pct, tp.speedLabel, tp.etaLabel, activeRouteBadge)
+                        updateNotification(initialTitle, pct, tp.speedLabel ?: tp.stage.label, tp.etaLabel, activeRouteBadge)
                     }
                 }
             )
@@ -215,10 +222,27 @@ class MediaDownloadWorker(
                         ex
                     )
                 }
-                return Result.failure(Data.Builder().putString(KEY_ERROR, err).build())
+                return Result.failure(
+                    Data.Builder()
+                        .putString(KEY_ERROR, err)
+                        .putString(KEY_STAGE, DownloadStage.FAILED.name)
+                        .putString(KEY_STATUS_MESSAGE, err)
+                        .build()
+                )
             }
 
             val out = outputResult.getOrThrow()
+            setProgressAsync(
+                Data.Builder()
+                    .putFloat(KEY_PROGRESS, 0.96f)
+                    .putString(KEY_STAGE, DownloadStage.SAVING.name)
+                    .putString(KEY_STATUS_MESSAGE, "Saving to library…")
+                    .putString(KEY_SPEED, "Saving")
+                    .putString(KEY_ENGINE, out.route.badge)
+                    .build()
+            )
+            updateNotification(initialTitle, 96, "Saving", null, out.route.badge)
+
             val rawBase = customTitle?.takeIf { it.isNotBlank() }
                 ?: out.title?.takeIf { it.isNotBlank() }
                 ?: "OneCraft_${System.currentTimeMillis() / 1000}"
@@ -304,8 +328,18 @@ class MediaDownloadWorker(
                     .putString(KEY_OUTPUT_URI, exportedUri.toString())
                     .putString(KEY_ENGINE, out.route.badge)
                     .putString(KEY_BADGE, badgeText)
+                    .putString(KEY_STAGE, DownloadStage.COMPLETED.name)
+                    .putString(KEY_STATUS_MESSAGE, "Saved to library")
                     .build()
             )
+        } catch (ce: CancellationException) {
+            if (router.isPaused(taskId)) {
+                pausedByRequest = true
+                router.pause(taskId)
+            } else {
+                router.cancel(taskId)
+            }
+            throw ce
         } catch (t: Throwable) {
             if (router.isPaused(taskId)) pausedByRequest = true
             val msg = if (pausedByRequest) "Paused" else (t.message ?: "Download failed")
@@ -317,7 +351,13 @@ class MediaDownloadWorker(
                     t
                 )
             }
-            Result.failure(Data.Builder().putString(KEY_ERROR, msg).build())
+            Result.failure(
+                Data.Builder()
+                    .putString(KEY_ERROR, msg)
+                    .putString(KEY_STAGE, DownloadStage.FAILED.name)
+                    .putString(KEY_STATUS_MESSAGE, msg)
+                    .build()
+            )
         } finally {
             if (!pausedByRequest && !router.isPaused(taskId)) {
                 runCatching { workDir.deleteRecursively() }
@@ -351,15 +391,18 @@ class MediaDownloadWorker(
             }
             val inserted = runCatching { resolver.insert(collection, values) }.getOrNull()
             if (inserted != null) {
-                runCatching {
-                    resolver.openOutputStream(inserted)?.use { out ->
+                try {
+                    val outStream = resolver.openOutputStream(inserted)
+                        ?: error("Unable to open MediaStore output stream")
+                    outStream.use { out ->
                         FileInputStream(sourceFile).use { input -> input.copyTo(out, 256 * 1024) }
                     }
                     values.clear()
                     values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                     resolver.update(inserted, values, null, null)
-                }.onSuccess {
                     return inserted
+                } catch (_: Throwable) {
+                    runCatching { resolver.delete(inserted, null, null) }
                 }
             }
             // Fallback to MediaStore.Downloads if container MIME (e.g. .mkv / .opus) is rejected by Audio/Video table on an OEM
@@ -371,13 +414,19 @@ class MediaDownloadWorker(
             }
             val dlUri = runCatching { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, dlValues) }.getOrNull()
             if (dlUri != null) {
-                resolver.openOutputStream(dlUri)?.use { out ->
-                    FileInputStream(sourceFile).use { input -> input.copyTo(out, 256 * 1024) }
+                try {
+                    val outStream = resolver.openOutputStream(dlUri)
+                        ?: error("Unable to open Downloads output stream")
+                    outStream.use { out ->
+                        FileInputStream(sourceFile).use { input -> input.copyTo(out, 256 * 1024) }
+                    }
+                    dlValues.clear()
+                    dlValues.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(dlUri, dlValues, null, null)
+                    return dlUri
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(dlUri, null, null) }
                 }
-                dlValues.clear()
-                dlValues.put(MediaStore.Downloads.IS_PENDING, 0)
-                resolver.update(dlUri, dlValues, null, null)
-                return dlUri
             }
         }
 

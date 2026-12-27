@@ -16,6 +16,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,12 +88,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import coil.compose.AsyncImage
+import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.DownloadTaskUi
 import com.tanmaydatta.onecraft.data.model.JobStatus
 import com.tanmaydatta.onecraft.downloader.SpotifyDownloadItem
 import com.tanmaydatta.onecraft.downloader.SpotifyResolutionResult
 import com.tanmaydatta.onecraft.downloader.SpotifyResultKind
 import com.tanmaydatta.onecraft.downloader.SpotifyTrackResolver
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val SpotifyGreen = Color(0xFF1DB954)
@@ -117,10 +121,12 @@ fun SpotifyDownloaderScreen(
     var isResolving by remember { mutableStateOf(false) }
     var resolution by remember { mutableStateOf<SpotifyResolutionResult?>(null) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
+    var activeResolveJob by remember { mutableStateOf<Job?>(null) }
     val selectedIds = remember { mutableStateMapOf<String, Boolean>() }
     val resolvingDownloadIds = remember { mutableStateMapOf<String, Boolean>() }
     val taskIdByItemId = remember { mutableStateMapOf<String, String>() }
     val warningByItemId = remember { mutableStateMapOf<String, String>() }
+    val inputScrollState = rememberScrollState()
 
     // Dedicated lightweight Media3 ExoPlayer for 30s audio previews
     var activePreviewId by remember { mutableStateOf<String?>(null) }
@@ -143,8 +149,19 @@ fun SpotifyDownloaderScreen(
     }
     DisposableEffect(previewPlayer) {
         onDispose {
+            activeResolveJob?.cancel()
             runCatching { previewPlayer.release() }
         }
+    }
+
+    fun clearPreviousResults() {
+        resolution = null
+        selectedIds.clear()
+        warningByItemId.clear()
+        taskIdByItemId.clear()
+        errorBanner = null
+        runCatching { previewPlayer.pause() }
+        activePreviewId = null
     }
 
     fun togglePreview(item: SpotifyDownloadItem) {
@@ -180,12 +197,11 @@ fun SpotifyDownloaderScreen(
             return
         }
         keyboard?.hide()
+        // Cancel any previous in-flight lookup and clear stale results immediately.
+        activeResolveJob?.cancel()
+        clearPreviousResults()
         isResolving = true
-        errorBanner = null
-        warningByItemId.clear()
-        runCatching { previewPlayer.pause() }
-        activePreviewId = null
-        scope.launch {
+        val job = scope.launch {
             SpotifyTrackResolver.resolveInput(context, input)
                 .onSuccess { res ->
                     resolution = res
@@ -200,6 +216,7 @@ fun SpotifyDownloaderScreen(
                 }
             isResolving = false
         }
+        activeResolveJob = job
     }
 
     fun startItemDownload(item: SpotifyDownloadItem) {
@@ -224,10 +241,10 @@ fun SpotifyDownloaderScreen(
     fun findDownloadTask(item: SpotifyDownloadItem): DownloadTaskUi? {
         val expectedTitle = "${item.title} - ${item.artist}"
         return downloads.firstOrNull { task ->
-            task.url == item.youtubeUrl && !item.youtubeUrl.isNullOrBlank() ||
+            (task.url == item.youtubeUrl && !item.youtubeUrl.isNullOrBlank()) ||
                 task.title.equals(item.title, ignoreCase = true) ||
                 task.title.equals(expectedTitle, ignoreCase = true) ||
-                task.title.contains(item.title, ignoreCase = true) && task.preset.extension.equals("mp3", ignoreCase = true)
+                (task.title.contains(item.title, ignoreCase = true) && task.preset.extension.equals("mp3", ignoreCase = true))
         }
     }
 
@@ -310,12 +327,14 @@ fun SpotifyDownloaderScreen(
                                 errorBanner = null
                             },
                             singleLine = true,
+                            maxLines = 1,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
                             cursorBrush = SolidColor(SpotifyGreen),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { runResolve() }),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .horizontalScroll(inputScrollState)
                                 .testTag("spotify_url_input"),
                         )
                     }
@@ -719,7 +738,13 @@ private fun SpotifyTrackResultCard(
                         }
                         isDownloading -> {
                             val pct = (progress * 100f).toInt().coerceIn(0, 99)
-                            Text("$pct%", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            val label = when (downloadTask?.stage) {
+                                DownloadStage.RESOLVING -> "Resolving…"
+                                DownloadStage.PROCESSING -> "Processing"
+                                DownloadStage.SAVING -> "Saving…"
+                                else -> "$pct%"
+                            }
+                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         isCompleted -> {
                             Icon(Icons.Rounded.Check, null, modifier = Modifier.size(16.dp))
@@ -736,6 +761,25 @@ private fun SpotifyTrackResultCard(
                 }
             }
 
+            // Explicit stage status message while active so progress never looks silently stuck
+            if (isResolvingDownload || isDownloading) {
+                val stageText = when {
+                    isResolvingDownload && !isDownloading -> "Resolving audio stream…"
+                    downloadTask?.statusMessage?.isNotBlank() == true -> {
+                        val pct = (progress * 100f).toInt().coerceIn(0, 99)
+                        "${downloadTask.stage.label} ($pct%) • ${downloadTask.statusMessage}"
+                    }
+                    else -> "${downloadTask?.stage?.label ?: "Working"} • ${(progress * 100f).toInt().coerceIn(0, 99)}%"
+                }
+                Text(
+                    text = stageText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = SpotifyGreen,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
             // Inline warning banner (hidden unless needed)
             AnimatedVisibility(visible = !warningMessage.isNullOrBlank(), enter = fadeIn(), exit = fadeOut()) {
                 WarningBanner(text = warningMessage.orEmpty())
@@ -743,7 +787,10 @@ private fun SpotifyTrackResultCard(
 
             // Thin #1DB954 linear progress bar (0–100%), hidden on failure
             if (!isFailed && (isDownloading || isCompleted || isResolvingDownload)) {
-                if (isResolvingDownload && !isDownloading) {
+                if ((isResolvingDownload && !isDownloading) ||
+                    downloadTask?.stage == DownloadStage.RESOLVING ||
+                    downloadTask?.stage == DownloadStage.SAVING
+                ) {
                     LinearProgressIndicator(
                         color = SpotifyGreen,
                         trackColor = SpotifySoftGreen,

@@ -467,4 +467,89 @@ class HybridMediaEngineTest {
         assertEquals(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM, zoom.resizeMode)
         assertEquals(fit, backToFit)
     }
+
+    @Test
+    fun `download stages cover full lifecycle in order`() {
+        val stages = com.tanmaydatta.onecraft.data.model.DownloadStage.values().toList()
+        assertEquals(
+            listOf(
+                com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING,
+                com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
+                com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING,
+                com.tanmaydatta.onecraft.data.model.DownloadStage.SAVING,
+                com.tanmaydatta.onecraft.data.model.DownloadStage.COMPLETED,
+                com.tanmaydatta.onecraft.data.model.DownloadStage.FAILED
+            ),
+            stages
+        )
+        assertEquals("Resolving", com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING.label)
+        assertEquals("Processing", com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING.label)
+        assertEquals("Saving", com.tanmaydatta.onecraft.data.model.DownloadStage.SAVING.label)
+        assertEquals("Failed", com.tanmaydatta.onecraft.data.model.DownloadStage.FAILED.label)
+    }
+
+    @Test
+    fun `progress stays monotonic within stage and resets when falling back to earlier route`() {
+        val sameStageAdvance = MediaDownloadManager.resolveProgressOnUpdate(
+            currentStage = com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
+            currentProgress = 0.50f,
+            nextStage = com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
+            nextProgress = 0.72f
+        )
+        assertEquals(0.72f, sameStageAdvance, 0.001f)
+
+        val sameStageRegression = MediaDownloadManager.resolveProgressOnUpdate(
+            currentStage = com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
+            currentProgress = 0.72f,
+            nextStage = com.tanmaydatta.onecraft.data.model.DownloadStage.DOWNLOADING,
+            nextProgress = 0.40f
+        )
+        assertEquals(0.72f, sameStageRegression, 0.001f)
+
+        // Switching from stalled PROCESSING (81%) back to RESOLVING on a fallback route must reset progress.
+        val fallbackReset = MediaDownloadManager.resolveProgressOnUpdate(
+            currentStage = com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING,
+            currentProgress = 0.81f,
+            nextStage = com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING,
+            nextProgress = 0.04f
+        )
+        assertEquals(0.04f, fallbackReset, 0.001f)
+    }
+
+    @Test
+    fun `download task ui captures timeout failure and retry reset cleanly`() {
+        val initial = com.tanmaydatta.onecraft.data.model.DownloadTaskUi(
+            id = "task-1",
+            downloadManagerId = 1L,
+            url = "https://example.com/song",
+            title = "Test Song",
+            preset = DownloadFormatPreset.AUDIO_MP3_STANDARD,
+            progress = 0.81f,
+            status = com.tanmaydatta.onecraft.data.model.JobStatus.RUNNING,
+            stage = com.tanmaydatta.onecraft.data.model.DownloadStage.PROCESSING,
+            statusMessage = "Converting to MP3…"
+        )
+        val timedOut = initial.copy(
+            status = com.tanmaydatta.onecraft.data.model.JobStatus.FAILED,
+            stage = com.tanmaydatta.onecraft.data.model.DownloadStage.FAILED,
+            progress = 0f,
+            errorMessage = "Media processing timed out after 75s",
+            statusMessage = "Media processing timed out after 75s"
+        )
+        assertEquals(com.tanmaydatta.onecraft.data.model.DownloadStage.FAILED, timedOut.stage)
+        assertEquals(0f, timedOut.progress, 0.001f)
+        assertTrue(timedOut.errorMessage!!.contains("timed out"))
+
+        val retried = timedOut.copy(
+            status = com.tanmaydatta.onecraft.data.model.JobStatus.QUEUED,
+            stage = com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING,
+            progress = 0.02f,
+            statusMessage = "Retrying…",
+            errorMessage = null
+        )
+        assertEquals(com.tanmaydatta.onecraft.data.model.DownloadStage.RESOLVING, retried.stage)
+        assertEquals(null, retried.errorMessage)
+        assertEquals("Retrying…", retried.statusMessage)
+    }
 }
+
