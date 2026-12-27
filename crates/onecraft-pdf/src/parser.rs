@@ -110,10 +110,20 @@ pub fn scan_indirect_objects(bytes: &[u8]) -> Vec<PdfObjectSummary> {
 pub fn parse_xref_offsets(bytes: &[u8]) -> BTreeMap<u32, usize> {
     let text = String::from_utf8_lossy(bytes);
     let mut table = BTreeMap::new();
-    let Some(xref_pos) = text.rfind("xref") else {
+    let mut xref_line_idx: Option<usize> = None;
+    for (idx, line) in text.lines().enumerate() {
+        if line.trim() == "xref" {
+            xref_line_idx = Some(idx);
+        }
+    }
+    let Some(start_idx) = xref_line_idx else {
         return table;
     };
-    let mut lines = text[xref_pos + 4..].lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut lines = text
+        .lines()
+        .skip(start_idx + 1)
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
     let Some(range_line) = lines.next() else {
         return table;
     };
