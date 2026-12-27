@@ -275,7 +275,7 @@ fun FormatSelectionSheet(
                                 append("--extract-audio --audio-format $targetAudioExt ")
                             }
                             if (audioOnly) {
-                                // JAudioTagger embeds cover art on audio files; avoid yt-dlp errors on .webm containers.
+                                // JAudioTagger embeds cover art on supported audio containers.
                                 append("--write-thumbnail --convert-thumbnails jpg --embed-metadata ")
                             } else {
                                 append("--embed-thumbnail --convert-thumbnails jpg --embed-metadata ")
@@ -338,7 +338,7 @@ fun FormatSelectionSheet(
                     ) {
                         CircularProgressIndicator()
                         Text(
-                            text = "Inspecting available streams via yt-dlp...",
+                            text = "Inspecting available streams via NewPipe...",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

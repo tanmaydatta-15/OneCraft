@@ -84,7 +84,7 @@ class MediaConverterEngine(
     private val activeTransformers = java.util.concurrent.ConcurrentHashMap<String, Transformer>()
 
     fun cancelActiveJob(jobId: String) {
-        FfmpegKitEngine.cancelTask(jobId)
+        Media3MediaEngine.cancelTask(jobId)
         activeTransformers.remove(jobId)?.let { transformer ->
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 runCatching { transformer.cancel() }
@@ -309,77 +309,22 @@ class MediaConverterEngine(
         val tempInput = File(context.cacheDir, "conv_in_${System.currentTimeMillis()}.${name.substringAfterLast('.', "mp4")}")
         val tempOutput = File(context.cacheDir, "conv_out_${System.currentTimeMillis()}.${resolvedContainer.ext}")
         try {
-            val isStandardMp4HardwareCodec = !remuxOnly &&
-                resolvedContainer == VideoContainerOption.MP4 &&
-                (resolvedCodec == VideoCodecOption.H264 || resolvedCodec == VideoCodecOption.HEVC || codec == VideoCodecOption.AUTO)
-            val needsFfmpegOnly = remuxOnly ||
-                resolvedContainer != VideoContainerOption.MP4 ||
-                resolvedCodec == VideoCodecOption.AV1 ||
-                resolvedCodec == VideoCodecOption.VP9 ||
-                targetFps in 15..120 ||
-                (rotationDeg % 360) != 0 ||
-                trimStartMs > 0L ||
-                (trimEndMs > 0L && (metrics.durationMs <= 0L || trimEndMs < metrics.durationMs))
-            val useFfmpeg = if (isStandardMp4HardwareCodec && !needsFfmpegOnly) false else (!rustEstimate.useHardwareMedia3 || needsFfmpegOnly)
-
-            coroutineScope {
-                var lastEmitMs = 0L
-                val emitProgress: (Float) -> Unit = { p ->
-                    val now = System.currentTimeMillis()
-                    if (now - lastEmitMs >= 250L || p >= 0.96f) {
-                        lastEmitMs = now
-                        launch(Dispatchers.IO) {
-                            repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
-                        }
-                    }
+            val targetBitrateBps = (bitrateMbps * 1_000_000f).roundToInt().coerceIn(500_000, 20_000_000)
+            runTransformerOnMain(
+                jobId = jobId,
+                inputUri = uri,
+                outputFile = tempOutput,
+                removeVideo = false,
+                removeAudio = removeAudio,
+                targetHeight = if (remuxOnly) 0 else rustEstimate.targetHeight,
+                targetBitrate = if (remuxOnly) 0 else targetBitrateBps,
+                videoMimeType = resolvedCodec.mimeType,
+                onProgress = { p ->
+                    repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
                 }
-                if (useFfmpeg) {
-                    copyUriToFile(uri, tempInput)
-                    val plan = OneCraftCoreBridge.buildVideoConvertPlan(
-                        inputPath = tempInput.absolutePath,
-                        outputPath = tempOutput.absolutePath,
-                        req = convertRequest
-                    )
-                    FfmpegKitEngine.executePlannedArgs(
-                        taskId = jobId,
-                        args = plan.args,
-                        outputFile = tempOutput,
-                        expectedDurationMs = effectiveDurationMs,
-                        onProgress = emitProgress
-                    ).getOrThrow()
-                } else {
-                    val targetBitrateBps = (bitrateMbps * 1_000_000f).roundToInt().coerceIn(500_000, 20_000_000)
-                    val transformerResult = runCatching {
-                        runTransformerOnMain(
-                            jobId = jobId,
-                            inputUri = uri,
-                            outputFile = tempOutput,
-                            removeVideo = false,
-                            removeAudio = removeAudio,
-                            targetHeight = rustEstimate.targetHeight,
-                            targetBitrate = targetBitrateBps,
-                            videoMimeType = resolvedCodec.mimeType,
-                            onProgress = { p ->
-                                repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
-                            }
-                        )
-                    }
-                    if (transformerResult.isFailure || !tempOutput.exists() || tempOutput.length() <= 512L) {
-                        copyUriToFile(uri, tempInput)
-                        val fallbackPlan = OneCraftCoreBridge.buildVideoConvertPlan(
-                            inputPath = tempInput.absolutePath,
-                            outputPath = tempOutput.absolutePath,
-                            req = convertRequest
-                        )
-                        FfmpegKitEngine.executePlannedArgs(
-                            taskId = jobId,
-                            args = fallbackPlan.args,
-                            outputFile = tempOutput,
-                            expectedDurationMs = effectiveDurationMs,
-                            onProgress = emitProgress
-                        ).getOrThrow()
-                    }
-                }
+            )
+            if (!tempOutput.exists() || tempOutput.length() <= 0L) {
+                error("Converted video file was empty")
             }
 
             val sizeAfter = tempOutput.length()
@@ -404,7 +349,7 @@ class MediaConverterEngine(
                 saveFileToMediaStoreVideo(outName, resolvedContainer.mimeType, tempOutput)
             }
             val badgeLabel = if (remuxOnly) {
-                val probed = FfmpegKitEngine.probeMedia(tempOutput)
+                val probed = Media3MediaEngine.probeMedia(tempOutput)
                 listOfNotNull(probed.videoCodecBadge, resolvedContainer.ext.uppercase()).distinct().joinToString(" • ")
             } else {
                 "${resolvedCodec.shortBadge} • ${resolvedContainer.ext.uppercase()}"
@@ -426,6 +371,9 @@ class MediaConverterEngine(
                     sizeAfterBytes = sizeAfter
                 )
             )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            runCatching { tempOutput.delete() }
+            throw ce
         } catch (t: Throwable) {
             repository.upsertConversionJob(
                 baseJob.copy(
@@ -472,79 +420,30 @@ class MediaConverterEngine(
         var effectiveFormat = targetFormat
         var tempOut = File(context.cacheDir, "aud_out_${System.currentTimeMillis()}.${effectiveFormat.ext}")
         try {
-            var completedViaHardwareMedia3 = false
-            // Hardware-first fast path: standard M4A (AAC) audio extraction via AndroidX Media3 Transformer / MediaCodec
-            if (effectiveFormat == AudioTargetFormat.M4A) {
-                val hwResult = runCatching {
-                    runTransformerOnMain(
-                        jobId = jobId,
-                        inputUri = uri,
-                        outputFile = tempOut,
-                        removeVideo = true,
-                        removeAudio = false,
-                        targetHeight = 0,
-                        targetBitrate = 0,
-                        videoMimeType = MimeTypes.VIDEO_H264,
-                        onProgress = { p ->
-                            repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
-                        }
-                    )
+            // Hardware-first AndroidX Media3 Transformer AAC (.m4a) extraction
+            effectiveFormat = AudioTargetFormat.M4A
+            tempOut = File(context.cacheDir, "aud_out_${System.currentTimeMillis()}.m4a")
+            repository.upsertConversionJob(
+                baseJob.copy(
+                    title = "${name.substringBeforeLast('.')} -> M4A",
+                    detailLabel = "M4A (AAC) via Media3 Transformer"
+                )
+            )
+            runTransformerOnMain(
+                jobId = jobId,
+                inputUri = uri,
+                outputFile = tempOut,
+                removeVideo = true,
+                removeAudio = false,
+                targetHeight = 0,
+                targetBitrate = 0,
+                videoMimeType = MimeTypes.VIDEO_H264,
+                onProgress = { p ->
+                    repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
                 }
-                if (hwResult.isSuccess && tempOut.exists() && tempOut.length() > 0L) {
-                    completedViaHardwareMedia3 = true
-                } else {
-                    runCatching { tempOut.delete() }
-                }
-            }
-
-            if (!completedViaHardwareMedia3) {
-                if (FfmpegKitEngine.ensureInitialized()) {
-                    copyUriToFile(uri, tempIn)
-                    coroutineScope {
-                        var lastEmitMs = 0L
-                        FfmpegKitEngine.convertOrExtractAudio(
-                            taskId = jobId,
-                            inputFile = tempIn,
-                            outputFile = tempOut,
-                            targetFormat = effectiveFormat,
-                            mp3Bitrate = mp3Bitrate,
-                            title = name.substringBeforeLast('.'),
-                            artist = "OneCraft Exported",
-                            expectedDurationMs = metrics.durationMs
-                        ) { p ->
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmitMs >= 250L || p >= 0.96f) {
-                                lastEmitMs = now
-                                launch(Dispatchers.IO) {
-                                    repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
-                                }
-                            }
-                        }.getOrThrow()
-                    }
-                } else {
-                    // Native FFmpeg unavailable on this ABI/device — fall back cleanly to Media3 Transformer AAC (.m4a)
-                    effectiveFormat = AudioTargetFormat.M4A
-                    tempOut = File(context.cacheDir, "aud_out_${System.currentTimeMillis()}.m4a")
-                    repository.upsertConversionJob(
-                        baseJob.copy(
-                            title = "${name.substringBeforeLast('.')} -> M4A",
-                            detailLabel = "M4A (AAC) via Media3 Transformer"
-                        )
-                    )
-                    runTransformerOnMain(
-                        jobId = jobId,
-                        inputUri = uri,
-                        outputFile = tempOut,
-                        removeVideo = true,
-                        removeAudio = false,
-                        targetHeight = 0,
-                        targetBitrate = 0,
-                        videoMimeType = MimeTypes.VIDEO_H264,
-                        onProgress = { p ->
-                            repository.upsertConversionJob(baseJob.copy(progress = p.coerceIn(0.05f, 0.96f)))
-                        }
-                    )
-                }
+            )
+            if (!tempOut.exists() || tempOut.length() <= 0L) {
+                error("Extracted audio output was empty")
             }
 
             val outName = "OneCraft_${name.substringBeforeLast('.')}_audio.${effectiveFormat.ext}"
@@ -570,6 +469,9 @@ class MediaConverterEngine(
                     sizeAfterBytes = sizeAfter
                 )
             )
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            runCatching { tempOut.delete() }
+            throw ce
         } catch (t: Throwable) {
             repository.upsertConversionJob(
                 baseJob.copy(

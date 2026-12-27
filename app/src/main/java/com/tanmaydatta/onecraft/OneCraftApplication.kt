@@ -7,11 +7,9 @@ import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
+import com.tanmaydatta.onecraft.converter.Media3MediaEngine
 import com.tanmaydatta.onecraft.ui.components.EmbeddedMediaCoverFetcher
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,7 +23,7 @@ import kotlinx.coroutines.launch
  * - Provides global Coil ImageLoader with EmbeddedMediaCoverFetcher prioritized before
  *   VideoFrameDecoder.Factory() so downloaded MP4/MKV/M4A/Opus files display embedded cover art
  *   directly without leaving loose .jpg files in Gallery, falling back seamlessly to real video frames.
- * - Warms up YoutubeDL, FFmpeg, and PDFBox on Dispatchers.IO and exposes isEngineReady.
+ * - Warms up Media3MediaEngine and PDFBox on Dispatchers.IO and exposes isEngineReady.
  */
 class OneCraftApplication : Application(), ImageLoaderFactory {
 
@@ -96,26 +94,14 @@ class OneCraftApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         appContext = applicationContext
         installCrashLogger()
-        FfmpegKitEngine.attachContext(applicationContext)
+        Media3MediaEngine.attachContext(applicationContext)
 
         appScope.launch {
             runCatching { PDFBoxResourceLoader.init(applicationContext) }
                 .onFailure { Log.w(TAG, "PDFBox init deferred: ${it.message}") }
 
-            val ytdlOk = com.tanmaydatta.onecraft.downloader.YtDlpEngine
-                .ensureGlobalInitialized(applicationContext)
-                .onFailure {
-                    Log.w(TAG, "YoutubeDL init failed: ${it.message}")
-                }
-                .getOrDefault(false)
-
-            val ffmpegOk = FfmpegKitEngine.ensureInitialized(applicationContext)
-            if (!ffmpegOk) {
-                Log.w(TAG, "youtubedl-ffmpeg init failed: ${FfmpegKitEngine.initFailureReason}")
-            }
-
-            _isFfmpegReady.value = ffmpegOk
-            _isEngineReady.value = ytdlOk
+            _isFfmpegReady.value = false
+            _isEngineReady.value = true
         }
 
         com.tanmaydatta.onecraft.updater.AutoComponentUpdater.schedule(applicationContext)

@@ -16,12 +16,6 @@
 -keep class org.schabi.newpipe.** { *; }
 -dontwarn org.schabi.newpipe.**
 
-# yt-dlp-android / youtubedl-android & bundled FFmpeg native bindings
--keep class com.yausername.youtubedl_android.** { *; }
--keep class com.yausername.ffmpeg.** { *; }
--keep class com.yausername.** { *; }
--dontwarn com.yausername.**
-
 # PDFBox-Android (scoped rules — allow R8 to shrink unused PDFBox/FontBox classes in release builds)
 -keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader { *; }
 -keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }
@@ -57,7 +51,6 @@
 
 # WorkManager workers
 -keep class com.tanmaydatta.onecraft.downloader.MediaDownloadWorker { *; }
--keep class com.tanmaydatta.onecraft.downloader.YtDlpAutoUpdateWorker { *; }
 -keep class com.tanmaydatta.onecraft.updater.AutoComponentUpdaterWorker { *; }
 -keep class com.tanmaydatta.onecraft.updater.SilentAppUpdateWorker { *; }
 

@@ -74,15 +74,12 @@ import com.tanmaydatta.onecraft.data.local.NoteNotebookEntity
 import com.tanmaydatta.onecraft.data.local.NotePageEntity
 import com.tanmaydatta.onecraft.data.local.NoteSectionEntity
 import com.tanmaydatta.onecraft.data.local.NoteStickyEntity
-import com.tanmaydatta.onecraft.data.local.YtDlpAutoUpdatePref
-import com.tanmaydatta.onecraft.data.local.YtDlpChannelPref
 import com.tanmaydatta.onecraft.data.model.MediaSource
 import com.tanmaydatta.onecraft.data.local.DocsLanguagePref
 import com.tanmaydatta.onecraft.data.local.ScanCropModePref
 import com.tanmaydatta.onecraft.docs.DocCategory
 import com.tanmaydatta.onecraft.docs.DocumentRepository
 import com.tanmaydatta.onecraft.docs.OfflineDocTemplate
-import com.tanmaydatta.onecraft.downloader.YtDlpAutoUpdateWorker
 import com.tanmaydatta.onecraft.ui.studio.CraftStudioTool
 import com.tanmaydatta.onecraft.ui.studio.PdfStudioInitialAction
 import com.tanmaydatta.onecraft.updater.AppReleaseInfo
@@ -160,8 +157,6 @@ data class OneCraftAppUiState(
     val editingPlaylist: PlaylistUi? = null,
     val activeTopSheet: OneCraftTopSheetType? = null,
     val statusBannerMessage: String? = null,
-    val ytDlpVersionLabel: String = "NewPipe + yt-dlp • Media3 + FFmpeg",
-    val isUpdatingYtDlp: Boolean = false,
     val sleepTimerRemainingMs: Long = 0L,
     val sleepTimerEndOfTrack: Boolean = false,
     val artworkCacheBytes: Long = 0L,
@@ -174,7 +169,6 @@ data class OneCraftAppUiState(
     val fileBrowserCategory: DocCategory? = null,
     val fileBrowserFolder: String? = null,
     val formatSelectionUrl: String? = null,
-    val showYtDlpUpdateDialog: Boolean = false,
     val showWhatsNewSheet: Boolean = false,
     val quickPreviewUri: Uri? = null,
     val quickPreviewMime: String? = null,
@@ -394,17 +388,6 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update { it.copy(latestGitHubRelease = outcome.latestRelease) }
                 }
             }
-            val ytLabel = runCatching { downloadManager.getYtDlpVersionLabel() }.getOrNull()
-            if (!ytLabel.isNullOrBlank()) {
-                _uiState.update { it.copy(ytDlpVersionLabel = ytLabel) }
-            }
-            runCatching {
-                YtDlpAutoUpdateWorker.schedule(
-                    context = getApplication(),
-                    channel = initialSettings.ytDlpChannel,
-                    interval = initialSettings.ytDlpAutoUpdateInterval
-                )
-            }
             if (initialSettings.lastSeenWhatsNewVersionCode in 1 until BuildConfig.VERSION_CODE) {
                 _uiState.update { it.copy(showWhatsNewSheet = true) }
             }
@@ -454,6 +437,11 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            allTracks.collect { tracks ->
+                com.tanmaydatta.onecraft.data.download.Downloads.syncFromTracks(tracks)
+            }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
             allTracks
                 .map { list -> list.filter { it.mediaType == MediaType.VIDEO }.take(12) }
                 .distinctUntilChangedBy { list -> list.map { it.id } }
@@ -470,53 +458,6 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
-        }
-    }
-
-    fun updateYtDlpEngine(channelOverride: YtDlpChannelPref? = null) {
-        if (_uiState.value.isUpdatingYtDlp) return
-        val channel = channelOverride ?: settings.value.ytDlpChannel
-        viewModelScope.launch {
-            _uiState.update { it.copy(isUpdatingYtDlp = true) }
-            val result = downloadManager.updateYtDlp(channel)
-            val newLabel = runCatching { downloadManager.getYtDlpVersionLabel() }.getOrNull()
-            _uiState.update { state ->
-                state.copy(
-                    isUpdatingYtDlp = false,
-                    ytDlpVersionLabel = newLabel ?: state.ytDlpVersionLabel
-                )
-            }
-            showStatus(
-                result.getOrElse { it.message ?: "Failed to update yt-dlp extractor" }
-            )
-        }
-    }
-
-    fun openYtDlpUpdateDialog(show: Boolean) {
-        _uiState.update { it.copy(showYtDlpUpdateDialog = show) }
-    }
-
-    fun saveAndApplyYtDlpUpdateConfig(
-        channel: YtDlpChannelPref,
-        interval: YtDlpAutoUpdatePref,
-        updateNow: Boolean
-    ) {
-        viewModelScope.launch {
-            preferences.setYtDlpChannel(channel)
-            preferences.setYtDlpAutoUpdateInterval(interval)
-            runCatching {
-                YtDlpAutoUpdateWorker.schedule(
-                    context = getApplication(),
-                    channel = channel,
-                    interval = interval
-                )
-            }
-            _uiState.update { it.copy(showYtDlpUpdateDialog = false) }
-            if (updateNow) {
-                updateYtDlpEngine(channel)
-            } else {
-                showStatus("yt-dlp channel (${channel.label}) & schedule (${interval.label}) saved")
-            }
         }
     }
 
@@ -2360,7 +2301,7 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         if (startedCount > 0) {
             _uiState.update { it.copy(downloadSheetUrl = null) }
             showStatus(
-                if (startedCount == 1) "Started background download (NewPipe • yt-dlp • Media3)"
+                if (startedCount == 1) "Started background download (NewPipe • Media3)"
                 else "Queued $startedCount background downloads"
             )
         } else {
@@ -2949,9 +2890,8 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             val lyricsBytes = lyricsRepository.estimatedCacheSizeBytes()
 
             val updatesDir = File(app.cacheDir, "updates")
-            val ytdlpDir = File(app.cacheDir, "ytdlp")
             val sharedDir = File(app.cacheDir, "shared")
-            val tempBytes = dirSizeBytes(updatesDir) + dirSizeBytes(ytdlpDir) + dirSizeBytes(sharedDir) +
+            val tempBytes = dirSizeBytes(updatesDir) + dirSizeBytes(sharedDir) +
                 (app.cacheDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L)
 
             _uiState.update {
@@ -2992,13 +2932,12 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             runCatching { File(app.cacheDir, "updates").deleteRecursively() }
-            runCatching { File(app.cacheDir, "ytdlp").deleteRecursively() }
             runCatching { File(app.cacheDir, "shared").deleteRecursively() }
             app.cacheDir.listFiles()?.forEach { file ->
                 if (file.isFile) runCatching { file.delete() }
             }
             refreshCacheSizes()
-            showStatus("Cleaned yt-dlp & Studio temporary files")
+            showStatus("Cleaned Studio temporary files")
         }
     }
 

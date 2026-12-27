@@ -268,18 +268,7 @@ object DeviceCapabilityInspector {
         }
     }
 
-    fun isBundledFfmpegPresent(): Boolean {
-        val candidates = listOf(
-            "com.yausername.ffmpeg.FFmpeg",
-            "com.tanmaydatta.onecraft.converter.FfmpegKitEngine"
-        )
-        return candidates.any { className ->
-            runCatching {
-                Class.forName(className)
-                true
-            }.getOrDefault(false)
-        }
-    }
+    fun isBundledFfmpegPresent(): Boolean = false
 
     fun inspect(context: Context): DeviceDiagnosticsReport {
         val allCodecs = runCatching {
@@ -350,7 +339,7 @@ object DeviceCapabilityInspector {
             val primaryEncoder = hwEncoder?.name
                 ?: swEncoder?.name
                 ?: if (encodeLevel == CodecSupportLevel.SOFTWARE_ONLY && ffmpegPresent) {
-                    "Bundled FFmpegKit Encoder (SW)"
+                    "Media3 Software Encoder (SW)"
                 } else null
 
             val swDecoderNames = buildList {
@@ -369,7 +358,7 @@ object DeviceCapabilityInspector {
             val swEncoderNames = buildList {
                 addAll(swEncoders.map { it.name }.distinct())
                 if (swEncoders.isEmpty() && hwEncoders.isEmpty() && encodeLevel == CodecSupportLevel.SOFTWARE_ONLY && ffmpegPresent) {
-                    add("Bundled FFmpegKit Software Encoder")
+                    add("Media3 Software Encoder")
                 }
             }
 
@@ -484,7 +473,7 @@ object DeviceCapabilityInspector {
 
     /**
      * Pure, JVM-testable container & filetype capability matrix derived from live MediaCodecList
-     * codec capabilities + MediaMuxer / NextLib / FFmpegKit availability.
+     * codec capabilities + MediaMuxer / NextLib / Media3 availability.
      */
     fun buildFiletypeMatrix(
         codecs: List<CodecCapability>,
@@ -547,7 +536,7 @@ object DeviceCapabilityInspector {
                 category = FiletypeCategory.VIDEO,
                 decodeSupport = mp4Decode,
                 encodeSupport = mp4Encode,
-                engineNote = "Media3 ExoPlayer + MediaMuxer + FFmpeg cover-art mux",
+                engineNote = "Media3 ExoPlayer + MediaMuxer hardware mux",
                 relatedCodecs = listOf("H.264", "HEVC", "AV1", "AAC")
             ),
             FiletypeCapability(
@@ -557,7 +546,7 @@ object DeviceCapabilityInspector {
                 category = FiletypeCategory.VIDEO,
                 decodeSupport = if (mkvDecode == CodecSupportLevel.UNAVAILABLE && media3NextLibAvailable) CodecSupportLevel.SOFTWARE_ONLY else mkvDecode,
                 encodeSupport = mkvEncode,
-                engineNote = "Media3 MatroskaExtractor + NextLib + FFmpegKit remux",
+                engineNote = "Media3 MatroskaExtractor + NextLib playback",
                 relatedCodecs = listOf("HEVC", "AV1", "VP9", "Opus", "AC-3")
             ),
             FiletypeCapability(
@@ -607,7 +596,7 @@ object DeviceCapabilityInspector {
                 category = FiletypeCategory.AUDIO,
                 decodeSupport = flacDecode,
                 encodeSupport = if (flacEncode == CodecSupportLevel.UNAVAILABLE && ffmpegAvailable) CodecSupportLevel.SOFTWARE_ONLY else flacEncode,
-                engineNote = "Bit-perfect lossless decode + FFmpeg transcode",
+                engineNote = "Bit-perfect lossless decode via Media3",
                 relatedCodecs = listOf("FLAC")
             ),
             FiletypeCapability(
@@ -617,7 +606,7 @@ object DeviceCapabilityInspector {
                 category = FiletypeCategory.AUDIO,
                 decodeSupport = mp3Decode,
                 encodeSupport = if (mp3Encode == CodecSupportLevel.UNAVAILABLE && ffmpegAvailable) CodecSupportLevel.SOFTWARE_ONLY else mp3Encode,
-                engineNote = "Universal playback + FFmpegKit 320 kbps MP3 export",
+                engineNote = "Universal playback + JAudioTagger ID3 tagging",
                 relatedCodecs = listOf("MP3")
             ),
             FiletypeCapability(

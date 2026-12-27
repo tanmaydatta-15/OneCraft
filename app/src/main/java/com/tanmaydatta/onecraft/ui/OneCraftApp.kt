@@ -146,7 +146,6 @@ import com.tanmaydatta.onecraft.ui.sheets.PlaylistEditorSheet
 import com.tanmaydatta.onecraft.ui.sheets.QuickPreviewSheet
 import com.tanmaydatta.onecraft.ui.sheets.SongInfoBottomSheet
 import com.tanmaydatta.onecraft.ui.sheets.WhatsNewSheet
-import com.tanmaydatta.onecraft.ui.sheets.YtDlpUpdateDialog
 import com.tanmaydatta.onecraft.ui.pdf.rememberMlKitDocumentScannerLauncher
 import com.tanmaydatta.onecraft.ui.studio.CraftStudioTool
 import com.tanmaydatta.onecraft.ui.studio.PdfStudioInitialAction
@@ -745,7 +744,6 @@ fun OneCraftApp(
                             viewModel.openSettings(false)
                             currentTab = OneCraftTab.DOWNLOADER
                         },
-                        onOpenYtDlp = { viewModel.openYtDlpUpdateDialog(true) },
                         onOpenDownloadsManager = { viewModel.openDownloadsManager(true) },
                         appLockEnabled = settings.appLockEnabled,
                         onToggleAppLock = viewModel::setAppLockEnabled,
@@ -936,22 +934,6 @@ fun OneCraftApp(
                     onStartCustomDownload = viewModel::startCustomFormatDownload,
                     onShowMessage = viewModel::showStatus,
                     onDismiss = viewModel::dismissFormatSelection
-                )
-            }
-
-            if (uiState.showYtDlpUpdateDialog) {
-                YtDlpUpdateDialog(
-                    currentVersionLabel = uiState.ytDlpVersionLabel,
-                    selectedChannel = settings.ytDlpChannel,
-                    selectedInterval = settings.ytDlpAutoUpdateInterval,
-                    isUpdating = uiState.isUpdatingYtDlp,
-                    onSaveAndUpdateNow = { channel, interval ->
-                        viewModel.saveAndApplyYtDlpUpdateConfig(channel, interval, updateNow = true)
-                    },
-                    onSaveOnly = { channel, interval ->
-                        viewModel.saveAndApplyYtDlpUpdateConfig(channel, interval, updateNow = false)
-                    },
-                    onDismiss = { viewModel.openYtDlpUpdateDialog(false) }
                 )
             }
 

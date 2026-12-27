@@ -94,8 +94,6 @@ import coil.compose.AsyncImage
 import com.tanmaydatta.onecraft.BuildConfig
 import com.tanmaydatta.onecraft.R
 import com.tanmaydatta.onecraft.data.local.DEFAULT_PINNED_STUDIO_TOOLS
-import com.tanmaydatta.onecraft.data.local.YtDlpAutoUpdatePref
-import com.tanmaydatta.onecraft.data.local.YtDlpChannelPref
 import com.tanmaydatta.onecraft.data.model.DownloadTaskUi
 import com.tanmaydatta.onecraft.data.model.JobStatus
 import com.tanmaydatta.onecraft.data.model.MediaTrack
@@ -216,7 +214,7 @@ fun OneCraftTopActionSheet(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "No active yt-dlp downloads",
+                                    text = "No active downloads",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -661,7 +659,7 @@ fun WhatsNewSheet(
             icon = Icons.Rounded.Download,
             accent = Color(0xFFF59E0B),
             title = "Pause/Resume Downloader & Best Quality Merge",
-            detail = "HTTP Range & yt-dlp --continue resume support, embedded video cover art, real channel preservation, and MediaStore exports."
+            detail = "HTTP Range resume support via NewPipe Extractor & Media3, embedded cover art, and MediaStore exports."
         ),
         WhatsNewHighlight(
             icon = Icons.Rounded.Memory,
@@ -770,156 +768,6 @@ fun WhatsNewSheet(
             }
         }
     }
-}
-
-@Composable
-fun YtDlpUpdateDialog(
-    currentVersionLabel: String,
-    selectedChannel: YtDlpChannelPref,
-    selectedInterval: YtDlpAutoUpdatePref,
-    isUpdating: Boolean,
-    onSaveAndUpdateNow: (YtDlpChannelPref, YtDlpAutoUpdatePref) -> Unit,
-    onSaveOnly: (YtDlpChannelPref, YtDlpAutoUpdatePref) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    var channel by remember(selectedChannel) { mutableStateOf(selectedChannel) }
-    var interval by remember(selectedInterval) { mutableStateOf(selectedInterval) }
-
-    AlertDialog(
-        onDismissRequest = { if (!isUpdating) onDismiss() },
-        icon = {
-            Icon(
-                imageVector = Icons.Rounded.SystemUpdateAlt,
-                contentDescription = null,
-                tint = cs.primary
-            )
-        },
-        title = {
-            Text(
-                text = "Update yt-dlp",
-                fontWeight = FontWeight.Bold
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("ytdlp_update_dialog"),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(
-                    text = currentVersionLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = cs.onSurfaceVariant
-                )
-
-                Text(
-                    text = "Update channel",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    YtDlpChannelPref.entries.forEach { option ->
-                        val isSelected = channel == option
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) {
-                                cs.primaryContainer.copy(alpha = 0.45f)
-                            } else {
-                                cs.surfaceContainerHigh
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                if (isSelected) cs.primary else cs.outlineVariant.copy(alpha = 0.4f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { channel = option }
-                                .testTag("ytdlp_channel_${option.name.lowercase()}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = isSelected,
-                                    onClick = { channel = option }
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Column {
-                                    Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = if (option == YtDlpChannelPref.STABLE) {
-                                            "Recommended stable extractor releases"
-                                        } else {
-                                            "Bleeding-edge nightly fixes for site changes"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = cs.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Auto update",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    YtDlpAutoUpdatePref.entries.forEach { pref ->
-                        FilterChip(
-                            selected = interval == pref,
-                            onClick = { interval = pref },
-                            label = { Text(pref.label) },
-                            modifier = Modifier.testTag("ytdlp_auto_${pref.name.lowercase()}")
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSaveAndUpdateNow(channel, interval) },
-                enabled = !isUpdating,
-                shape = CircleShape,
-                modifier = Modifier.testTag("ytdlp_update_now_btn")
-            ) {
-                if (isUpdating) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                }
-                Text(if (isUpdating) "Updating..." else "Update")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = {
-                    onSaveOnly(channel, interval)
-                    onDismiss()
-                },
-                enabled = !isUpdating
-            ) {
-                Text("Save & Close")
-            }
-        }
-    )
 }
 
 enum class QuickPreviewKind(val label: String) {

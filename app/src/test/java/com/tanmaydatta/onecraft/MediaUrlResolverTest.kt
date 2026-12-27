@@ -124,28 +124,18 @@ class MediaUrlResolverTest {
     }
 
     @Test
-    fun ytDlpEngine_tokenizesFlagsAndBuildsFormatSelectors() {
-        val tokens = com.tanmaydatta.onecraft.downloader.YtDlpEngine.tokenizeCommandFlags(
-            "-f \"bv*+ba/best\" --extractor-args 'youtube:player_client=android_vr' --write-subs"
+    fun newPipeEngine_normalizesShortsAndBuildsDedupKeys() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=ezxqKElqUAO",
+            com.tanmaydatta.onecraft.downloader.NewPipeEngine.normalizeMediaUrl("https://youtube.com/shorts/ezxqKElqUAO?si=abc")
         )
         assertEquals(
-            listOf("-f", "bv*+ba/best", "--extractor-args", "youtube:player_client=android_vr", "--write-subs"),
-            tokens
+            "https://www.youtube.com/watch?v=ezxqKElqUAO",
+            com.tanmaydatta.onecraft.downloader.NewPipeEngine.normalizeMediaUrl("https://youtu.be/ezxqKElqUAO?si=xyz")
         )
-
-        val legacySelector = com.tanmaydatta.onecraft.downloader.YtDlpEngine.buildFormatSelector(
-            preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.VIDEO_MP4_STANDARD,
-            maxVideoHeightPx = 720,
-            preferredVideoFormat = com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref.LEGACY
+        assertEquals(
+            com.tanmaydatta.onecraft.downloader.NewPipeEngine.canonicalDedupKey("https://youtube.com/shorts/ezxqKElqUAO"),
+            com.tanmaydatta.onecraft.downloader.NewPipeEngine.canonicalDedupKey("https://www.youtube.com/watch?v=ezxqKElqUAO&feature=share")
         )
-        assertTrue(legacySelector.contains("height<=720"))
-        assertTrue(legacySelector.contains("avc1"))
-
-        val audioSelector = com.tanmaydatta.onecraft.downloader.YtDlpEngine.buildFormatSelector(
-            preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.AUDIO_M4A_HIGH,
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref.QUALITY
-        )
-        assertTrue(audioSelector.startsWith("bestaudio"))
     }
 }

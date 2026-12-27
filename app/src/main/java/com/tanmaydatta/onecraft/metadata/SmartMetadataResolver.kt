@@ -2,7 +2,6 @@ package com.tanmaydatta.onecraft.metadata
 
 import android.content.Context
 import android.net.Uri
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
 import com.tanmaydatta.onecraft.data.local.OneCraftDao
 import com.tanmaydatta.onecraft.data.local.SmartMetadataCacheEntity
 import com.tanmaydatta.onecraft.data.model.MediaTrack
@@ -289,7 +288,7 @@ object WikipediaJsonParser {
  * Offline-cached Internet Thumbnail, Metadata & Wikipedia Info Engine.
  * Resolves messy local filenames and search terms against Wikipedia's free public API
  * (`User-Agent: OneCraft/3.0 (Android)`), persists posters & summaries to Room + internal storage,
- * and embeds cover artwork into local MP4/MKV media files via [FfmpegKitEngine].
+ * and stores cover artwork locally for OneCraft players.
  */
 class SmartMetadataResolver(
     private val context: Context,
@@ -444,34 +443,7 @@ class SmartMetadataResolver(
                 dao.updateTrackArtwork(track.id, artworkUriString)
             }
 
-            // Best-effort lossless container cover-art embed for direct file:// paths
-            if (!localFilePath.isNullOrBlank()) {
-                val posterFile = File(localFilePath)
-                val targetMediaFile = resolveWritableFile(track.uriString)
-                if (posterFile.exists() && targetMediaFile != null && targetMediaFile.canWrite()) {
-                    val ext = targetMediaFile.extension.lowercase()
-                    if (ext in setOf("mp4", "mkv", "m4v", "m4a")) {
-                        val tempOut = File(
-                            targetMediaFile.parentFile ?: context.cacheDir,
-                            ".tmp_embed_${System.currentTimeMillis()}.$ext"
-                        )
-                        val embedRes = FfmpegKitEngine.embedThumbnailIntoMediaFile(
-                            taskId = "embed_${track.id.take(12)}",
-                            inputFile = targetMediaFile,
-                            thumbnailFile = posterFile,
-                            outputFile = tempOut
-                        )
-                        if (embedRes.isSuccess && tempOut.exists() && tempOut.length() > 1024L) {
-                            runCatching {
-                                tempOut.copyTo(targetMediaFile, overwrite = true)
-                                tempOut.delete()
-                            }
-                        } else {
-                            runCatching { tempOut.delete() }
-                        }
-                    }
-                }
-            }
+            // Poster is persisted locally and linked via Room/track artwork URI.
 
             savedEntity
         }

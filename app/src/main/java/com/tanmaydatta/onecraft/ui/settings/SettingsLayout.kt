@@ -110,10 +110,10 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "data", "Downloads, storage and security", "yt-dlp, Downloads, local music, storage analytics and App Lock", AppIcons.Storage,
+        "data", "Downloads, storage and security", "Downloads, local music, storage analytics and App Lock", AppIcons.Storage,
         listOf(
             "Downloads" to listOf(
-                "yt-dlp Pro Engine", "Downloads manager", "Downloaded songs", "Download quality", "Download on Wi-Fi only",
+                "Downloads manager", "Downloaded songs", "Download quality", "Download on Wi-Fi only",
                 "Prefer the download when it's as good", "Export compatible downloads",
             ),
             "Smart downloads" to listOf("Smart downloads", "Keep today's mixes offline", "Smart download limit", "Smart download battery"),

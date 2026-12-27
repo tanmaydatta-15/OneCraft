@@ -81,7 +81,7 @@ enum class StudioToolId(
     DOWNLOAD_URL(
         id = "download",
         label = "Download URL",
-        shortDescription = "yt-dlp & NewPipe format picker & cover embed",
+        shortDescription = "NewPipe & Media3 format picker & cover embed",
         icon = Icons.Rounded.Download,
         accentColor = Color(0xFFF59E0B)
     ),

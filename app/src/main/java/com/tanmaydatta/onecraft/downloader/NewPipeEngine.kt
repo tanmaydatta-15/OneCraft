@@ -83,6 +83,47 @@ class NewPipeEngine(
 
     companion object {
         const val DEFAULT_EXTRACT_TIMEOUT_MS = 30_000L
+
+        private val YOUTUBE_SHORTS_REGEX = Regex("""(?:youtube\.com|music\.youtube\.com)/shorts/([A-Za-z0-9_-]{6,})""", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_BE_REGEX = Regex("""youtu\.be/([A-Za-z0-9_-]{6,})""", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_EMBED_REGEX = Regex("""youtube\.com/(?:embed|live)/([A-Za-z0-9_-]{6,})""", RegexOption.IGNORE_CASE)
+        private val YOUTUBE_WATCH_ID_REGEX = Regex("""[?&]v=([A-Za-z0-9_-]{6,})""")
+
+        fun normalizeMediaUrl(rawUrl: String): String {
+            val trimmed = rawUrl.trim()
+            YOUTUBE_SHORTS_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let { id ->
+                return "https://www.youtube.com/watch?v=$id"
+            }
+            YOUTUBE_BE_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let { id ->
+                return "https://www.youtube.com/watch?v=$id"
+            }
+            YOUTUBE_EMBED_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let { id ->
+                return "https://www.youtube.com/watch?v=$id"
+            }
+            return trimmed
+        }
+
+        fun canonicalDedupKey(rawUrl: String): String {
+            val norm = normalizeMediaUrl(rawUrl)
+            if (norm.contains("youtube.com/", ignoreCase = true)) {
+                YOUTUBE_WATCH_ID_REGEX.find(norm)?.groupValues?.getOrNull(1)?.let { id ->
+                    return "yt:$id"
+                }
+            }
+            return norm.substringBefore('#').trimEnd('/').lowercase()
+        }
+
+        fun formatEtaSeconds(seconds: Long): String? {
+            if (seconds <= 0L || seconds > 86_400L) return null
+            val h = seconds / 3600L
+            val m = (seconds % 3600L) / 60L
+            val s = seconds % 60L
+            return when {
+                h > 0L -> String.format("%dh %02dm", h, m)
+                m > 0L -> String.format("%dm %02ds", m, s)
+                else -> "${s}s"
+            }
+        }
     }
 
     private val initMutex = Mutex()

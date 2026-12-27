@@ -1,14 +1,11 @@
 package com.tanmaydatta.onecraft
 
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
-import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.tanmaydatta.onecraft.diagnostics.CodecCapability
 import com.tanmaydatta.onecraft.diagnostics.CodecSupportLevel
 import com.tanmaydatta.onecraft.diagnostics.DeviceCapabilityInspector
 import com.tanmaydatta.onecraft.diagnostics.FiletypeCategory
 import com.tanmaydatta.onecraft.metadata.SmartTitleCleaner
 import com.tanmaydatta.onecraft.metadata.WikipediaJsonParser
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -69,38 +66,6 @@ class SmartMetadataAndDiagnosticsTest {
         assertEquals("https://upload.wikimedia.org/thumb/endgame.jpg", parsed.thumbnailUrl)
         assertEquals("https://upload.wikimedia.org/orig/endgame.jpg", parsed.originalImageUrl)
         assertEquals("https://en.wikipedia.org/wiki/Avengers:_Endgame", parsed.pageUrl)
-    }
-
-    @Test
-    fun ffmpegMuxArgs_embedsThumbnailForMp4AndMkv() {
-        val tempThumb = File.createTempFile("onecraft_thumb_", ".jpg").apply {
-            writeBytes(ByteArray(512) { 1 })
-            deleteOnExit()
-        }
-        val video = File("/tmp/video.mp4")
-        val audio = File("/tmp/audio.m4a")
-        val mp4Out = File("/tmp/out.mp4")
-        val mkvOut = File("/tmp/out.mkv")
-
-        val mp4Args = FfmpegKitEngine.buildMuxArgs(
-            videoFile = video,
-            audioFile = audio,
-            outputFile = mp4Out,
-            container = VideoContainerOption.MP4,
-            thumbnailFile = tempThumb
-        )
-        assertTrue("MP4 mux should map attached_pic", mp4Args.contains("attached_pic"))
-        assertTrue("MP4 mux should include thumbnail input", mp4Args.contains(tempThumb.absolutePath))
-
-        val mkvArgs = FfmpegKitEngine.buildMuxArgs(
-            videoFile = video,
-            audioFile = audio,
-            outputFile = mkvOut,
-            container = VideoContainerOption.MKV,
-            thumbnailFile = tempThumb
-        )
-        assertTrue("MKV mux should use -attach for cover.jpg", mkvArgs.contains("-attach"))
-        assertTrue("MKV mux should tag mimetype=image/jpeg", mkvArgs.contains("mimetype=image/jpeg"))
     }
 
     @Test

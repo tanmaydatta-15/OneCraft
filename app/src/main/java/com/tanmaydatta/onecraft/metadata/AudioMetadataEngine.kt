@@ -12,7 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
+import com.tanmaydatta.onecraft.converter.Media3MediaEngine
 import com.tanmaydatta.onecraft.data.model.LyricLine
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import kotlinx.coroutines.Dispatchers
@@ -443,7 +443,7 @@ object AudioMetadataEngine {
                 }
             }
             runCatching {
-                val probed = FfmpegKitEngine.probeMedia(file)
+                val probed = Media3MediaEngine.probeMedia(file)
                 if (probed.durationMs > 0L) durationMs = probed.durationMs
                 if (probed.bitrateBps > 0L) bitrateKbps = (probed.bitrateBps / 1000L).toInt()
                 probed.containerFormat?.takeIf { it.isNotBlank() }?.let { formatLabel = it.uppercase() }
@@ -591,22 +591,9 @@ object AudioMetadataEngine {
                 }
                 fileToWrite = srcFile
             } else {
-                val args = buildTagWriteArgs(
-                    inputPath = srcFile.absolutePath,
-                    outputPath = outFile.absolutePath,
-                    tags = tags,
-                    coverImagePath = coverTempFile?.absolutePath,
-                    removeArtwork = removeArtwork,
-                    targetExtension = ext
+                return@withContext TagSaveResult.Error(
+                    "Direct tag editing for .$ext requires MP3, M4A, FLAC, OGG, or OPUS."
                 )
-                FfmpegKitEngine.attachContext(context)
-                val execResult = FfmpegKitEngine.executeRawArgs("tag_${track.id.hashCode()}", args, outFile)
-                if (execResult.isFailure || !outFile.exists() || outFile.length() == 0L) {
-                    return@withContext TagSaveResult.Error(
-                        execResult.exceptionOrNull()?.message ?: "Could not write tags to .$ext file."
-                    )
-                }
-                fileToWrite = outFile
             }
 
             var renamedPath: String? = null

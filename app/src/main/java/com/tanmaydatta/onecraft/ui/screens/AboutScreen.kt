@@ -89,8 +89,8 @@ Core UI & Audio Acknowledgements:
 • Outfit Font Family (SIL OFL 1.1) — Geometric sans-serif display & UI typography
 • Jaudiotagger (LGPL-2.1) — Real ID3v2.3 & MP4 audio metadata and embedded artwork tagging
 • AndroidX Media3 ExoPlayer & Transformer (Apache 2.0) — Audio/video playback, MediaSession & hardware-accelerated transcoding
-• NextLib FFmpeg & FFmpegKit (GPL-3.0) — Extended codecs, audio processing & container muxing
-• yt-dlp & NewPipeExtractor (Unlicense / GPL-3.0) — Local media extraction engine
+• NextLib FFmpeg (GPL-3.0) — Extended software audio & video decoders for Media3
+• NewPipeExtractor (GPL-3.0) — Local media stream extraction engine
 • PDFBox-Android (Apache 2.0) & ML Kit OCR — Offline PDF Studio editing & text recognition
 • 9-Crate Rust Core Workspace (crates/onecraft-*) — High-performance PDF, DSP, VCDIFF delta-patching & container engine via JNI
 • OkHttp, Coil 3, Room, DataStore & kotlinx.serialization (Apache 2.0)

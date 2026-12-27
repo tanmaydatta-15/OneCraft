@@ -2,7 +2,7 @@
  * OneCraft — Flow-Style Download Sheet Modes & Storage Dashboard
  * UI layout adapted from Flow (https://github.com/Flow-Tube/Flow, commit
  * 59398518a648a69a582bc29d236fc75fda755a65), licensed under GPL-3.0-only.
- * Modified for OneCraft (2026-12-26): wired to OneCraft's yt-dlp downloader,
+ * Modified for OneCraft (2026-12-26): wired to OneCraft's NewPipe Extractor downloader,
  * cache accounting, and SharedPreferences-backed Compact/Classic toggle.
  * Licensed under the GNU General Public License v3.0 (GPL-3.0).
  */

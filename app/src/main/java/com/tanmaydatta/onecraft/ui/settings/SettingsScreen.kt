@@ -166,7 +166,6 @@ fun SettingsScreen(
     startPage: String? = null,
     onOpenDocs: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
-    onOpenYtDlp: () -> Unit = {},
     onOpenDownloadsManager: () -> Unit = {},
     appLockEnabled: Boolean = false,
     onToggleAppLock: (Boolean) -> Unit = {},
@@ -184,7 +183,6 @@ fun SettingsScreen(
         onOpenDownloads = onOpenDownloads,
         onOpenDocs = onOpenDocs,
         onOpenBrowser = onOpenBrowser,
-        onOpenYtDlp = onOpenYtDlp,
         onOpenDownloadsManager = onOpenDownloadsManager,
         appLockEnabled = appLockEnabled,
         onToggleAppLock = onToggleAppLock,
@@ -418,7 +416,6 @@ private fun settingsSections(
     onOpenDownloads: () -> Unit,
     onOpenDocs: () -> Unit,
     onOpenBrowser: () -> Unit,
-    onOpenYtDlp: () -> Unit,
     onOpenDownloadsManager: () -> Unit,
     appLockEnabled: Boolean,
     onToggleAppLock: (Boolean) -> Unit,
@@ -1656,9 +1653,6 @@ private fun settingsSections(
         Section(
             "Downloads",
             listOf(
-                Entry("yt-dlp Pro Engine", "yt-dlp downloader update channel stable nightly ffmpeg") {
-                    NavRow("yt-dlp Pro Engine", onOpenYtDlp, summary = "Update yt-dlp, FFmpeg pipeline and download options", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download))
-                },
                 Entry("Downloads manager", "downloads queue offline files video audio") {
                     NavRow("Downloads manager", onOpenDownloadsManager, summary = "View and manage downloaded audio, video and files", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DownloadDone))
                 },

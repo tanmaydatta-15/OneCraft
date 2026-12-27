@@ -83,8 +83,6 @@ android {
       )
       pickFirsts += listOf(
         "**/libc++_shared.so",
-        "**/libffmpeg.so",
-        "**/libpython.so",
         "**/libavcodec.so",
         "**/libavformat.so",
         "**/libavutil.so",
@@ -167,9 +165,9 @@ dependencies {
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.newpipe.extractor)
   implementation(libs.youtubedl.library)
   implementation(libs.youtubedl.ffmpeg)
-  implementation(libs.newpipe.extractor)
   implementation(libs.okhttp)
   implementation(libs.jaudiotagger)
   implementation(libs.pdfbox.android)

@@ -51,6 +51,41 @@ object Downloads {
     fun doneNow(videoId: String): Boolean = _entries.value[videoId]?.state == DownloadState.DONE
     fun doneNow(): List<DownloadEntry> = _done.value
 
+    fun syncFromTracks(tracks: List<com.tanmaydatta.onecraft.data.model.MediaTrack>) {
+        val audioDownloads = tracks.filter { track ->
+            track.mediaType == com.tanmaydatta.onecraft.data.model.MediaType.AUDIO &&
+                (track.source == com.tanmaydatta.onecraft.data.model.MediaSource.DOWNLOADED ||
+                    track.source == com.tanmaydatta.onecraft.data.model.MediaSource.EXPORTED)
+        }
+        val mapped = audioDownloads.map { track ->
+            val path = track.uriString.removePrefix("file://").takeIf { it.startsWith("/") }
+            val resolvedBytes = when {
+                track.sizeBytes > 0L -> track.sizeBytes
+                path != null -> runCatching { java.io.File(path).takeIf { it.isFile }?.length() ?: 0L }.getOrDefault(0L)
+                else -> 0L
+            }
+            DownloadEntry(
+                videoId = track.id,
+                state = DownloadState.DONE,
+                progress = 1f,
+                bytes = resolvedBytes,
+                song = Song(
+                    videoId = track.id,
+                    title = track.title,
+                    artist = track.artist,
+                    thumbnailUrl = track.artworkUriString,
+                    albumName = track.album,
+                    addedAt = track.dateAdded,
+                ),
+                addedAt = track.dateAdded,
+                path = path,
+                source = track.source.name,
+            )
+        }
+        _done.value = mapped
+        _entries.value = mapped.associateBy { it.videoId }
+    }
+
     fun waitReason(
         @Suppress("UNUSED_PARAMETER") context: Context,
         @Suppress("UNUSED_PARAMETER") entry: DownloadEntry,

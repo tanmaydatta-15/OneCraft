@@ -101,12 +101,6 @@ enum class YtDlpChannelPref(val label: String, val repoBadge: String) {
     NIGHTLY("yt-dlp-nightly-builds", "Nightly")
 }
 
-enum class YtDlpAutoUpdatePref(val label: String, val intervalDays: Long) {
-    OFF("Off", 0L),
-    EVERY_DAY("Every day", 1L),
-    EVERY_WEEK("Every week", 7L)
-}
-
 enum class PreferredVideoFormatPref(val label: String, val description: String) {
     LEGACY("Legacy (H.264)", "Prefer MP4 (H.264 / AAC) for maximum compatibility when sharing"),
     QUALITY("Quality (AV1/VP9/HEVC)", "Prefer modern AOMedia AV1, VP9 or HEVC codecs for higher efficiency")
@@ -258,7 +252,7 @@ data class OneCraftSettings(
     val autoPlaySimilar: Boolean = true,
     val filterNonMusicAudio: Boolean = true,
 
-    // Media Downloader (Hybrid NewPipe + yt-dlp + FFmpegKit)
+    // Media Downloader (NewPipe Extractor + Media3)
     val downloadMode: DownloadModePref = DownloadModePref.VIDEO,
     val defaultDownloadPreset: DownloadFormatPreset = DownloadFormatPreset.VIDEO_MP4_HIGH,
     val downloadVideoContainer: VideoContainerPref = VideoContainerPref.MP4,
@@ -327,9 +321,8 @@ data class OneCraftSettings(
     val updateRepoSlug: String = "tanmaydatta-15/OneCraft-",
     val directUpdateFeedUrl: String = "",
 
-    // Seal yt-dlp Auto-Updater & Pro Download Controls
-    val ytDlpChannel: YtDlpChannelPref = YtDlpChannelPref.STABLE,
-    val ytDlpAutoUpdateInterval: YtDlpAutoUpdatePref = YtDlpAutoUpdatePref.EVERY_WEEK,
+    // Media Downloader (NewPipe Extractor + Media3)
+    // Pro Download Controls
     val downloadIncognitoMode: Boolean = false,
     val downloadArchiveEnabled: Boolean = false,
     val downloadConcurrentFragments: Int = 8,

@@ -1,6 +1,6 @@
 package com.tanmaydatta.onecraft
 
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
+import com.tanmaydatta.onecraft.converter.Media3MediaEngine
 import com.tanmaydatta.onecraft.metadata.AutoTagEngine
 import com.tanmaydatta.onecraft.ui.screens.buildChaptersForVideo
 import com.tanmaydatta.onecraft.ui.studio.parsePageRange
@@ -28,12 +28,12 @@ class OneCraftStudioEnginesTest {
     }
 
     @Test
-    fun ffmpegAndVideoPlayerHelpers_normalizeCodecsAndBuildChapters() {
-        assertEquals("AV1", FfmpegKitEngine.normalizeCodecBadge("video/av01"))
-        assertEquals("HEVC", FfmpegKitEngine.normalizeCodecBadge("video/hevc"))
-        assertEquals("H.264", FfmpegKitEngine.normalizeCodecBadge("video/avc"))
-        assertEquals("OPUS", FfmpegKitEngine.normalizeCodecBadge("audio/opus"))
-        assertEquals("AAC", FfmpegKitEngine.normalizeCodecBadge("audio/mp4a-latm"))
+    fun media3AndVideoPlayerHelpers_normalizeCodecsAndBuildChapters() {
+        assertEquals("AV1", Media3MediaEngine.normalizeCodecBadge("video/av01"))
+        assertEquals("HEVC", Media3MediaEngine.normalizeCodecBadge("video/hevc"))
+        assertEquals("H.264", Media3MediaEngine.normalizeCodecBadge("video/avc"))
+        assertEquals("OPUS", Media3MediaEngine.normalizeCodecBadge("audio/opus"))
+        assertEquals("AAC", Media3MediaEngine.normalizeCodecBadge("audio/mp4a-latm"))
 
         val chapters = buildChaptersForVideo(durationMs = 240_000L)
         assertTrue("Expected at least 3 chapters for 4-minute video", chapters.size >= 3)

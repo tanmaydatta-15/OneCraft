@@ -25,7 +25,6 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tanmaydatta.onecraft.BuildConfig
 import com.tanmaydatta.onecraft.data.local.UpdateChannelPref
-import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -315,15 +314,7 @@ class AutoComponentUpdaterWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
-        if (AutoComponentUpdater.shouldCheckYtDlp(applicationContext)) {
-            runCatching {
-                YoutubeDL.getInstance().init(applicationContext)
-                YoutubeDL.getInstance().updateYoutubeDL(applicationContext, YoutubeDL.UpdateChannel.STABLE)
-                AutoComponentUpdater.markYtDlpChecked(applicationContext)
-            }.onFailure { err ->
-                Log.w("AutoComponentUpdater", "Silent yt-dlp check skipped: ${err.message}")
-            }
-        }
+        // yt-dlp bundle was removed; NewPipeExtractor updates with the app via VCDIFF delta updates.
         Result.success()
     }
 }

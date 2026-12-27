@@ -161,9 +161,7 @@ class PreferencesManager(private val context: Context) {
         val MP3_BITRATE = stringPreferencesKey("mp3_bitrate")
         val DEFAULT_VIDEO_CONTAINER = stringPreferencesKey("default_video_container")
 
-        // Seal yt-dlp Auto-Updater & Pro Downloads
-        val YTDLP_CHANNEL = stringPreferencesKey("ytdlp_channel")
-        val YTDLP_AUTO_UPDATE = stringPreferencesKey("ytdlp_auto_update")
+        // Pro Download Controls
         val DL_INCOGNITO_MODE = booleanPreferencesKey("dl_incognito_mode")
         val DL_ARCHIVE_ENABLED = booleanPreferencesKey("dl_archive_enabled")
         val DL_CONCURRENT_FRAGMENTS = intPreferencesKey("dl_concurrent_fragments")
@@ -319,8 +317,6 @@ class PreferencesManager(private val context: Context) {
                 ?: DEFAULT_UPDATE_REPO_SLUG,
             directUpdateFeedUrl = prefs[Keys.DIRECT_UPDATE_FEED_URL].orEmpty(),
 
-            ytDlpChannel = parseEnum(prefs[Keys.YTDLP_CHANNEL], YtDlpChannelPref.STABLE),
-            ytDlpAutoUpdateInterval = parseEnum(prefs[Keys.YTDLP_AUTO_UPDATE], YtDlpAutoUpdatePref.EVERY_WEEK),
             downloadIncognitoMode = prefs[Keys.DL_INCOGNITO_MODE] ?: false,
             downloadArchiveEnabled = prefs[Keys.DL_ARCHIVE_ENABLED] ?: false,
             downloadConcurrentFragments = (prefs[Keys.DL_CONCURRENT_FRAGMENTS] ?: 8).coerceIn(1, 16),
@@ -479,9 +475,7 @@ class PreferencesManager(private val context: Context) {
     suspend fun setMp3Bitrate(v: Mp3BitrateOption) = edit { it[Keys.MP3_BITRATE] = v.name }
     suspend fun setDefaultVideoContainer(v: VideoContainerOption) = edit { it[Keys.DEFAULT_VIDEO_CONTAINER] = v.name }
 
-    // Seal yt-dlp Auto-Updater & Pro Download Controls
-    suspend fun setYtDlpChannel(v: YtDlpChannelPref) = edit { it[Keys.YTDLP_CHANNEL] = v.name }
-    suspend fun setYtDlpAutoUpdateInterval(v: YtDlpAutoUpdatePref) = edit { it[Keys.YTDLP_AUTO_UPDATE] = v.name }
+    // Pro Download Controls
     suspend fun setDownloadIncognitoMode(v: Boolean) = edit { it[Keys.DL_INCOGNITO_MODE] = v }
     suspend fun setDownloadArchiveEnabled(v: Boolean) = edit { it[Keys.DL_ARCHIVE_ENABLED] = v }
     suspend fun setDownloadConcurrentFragments(v: Int) = edit { it[Keys.DL_CONCURRENT_FRAGMENTS] = v.coerceIn(1, 16) }

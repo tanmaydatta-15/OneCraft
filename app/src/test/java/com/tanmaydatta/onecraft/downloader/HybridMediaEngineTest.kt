@@ -1,8 +1,6 @@
 package com.tanmaydatta.onecraft.downloader
 
-import com.tanmaydatta.onecraft.converter.FfmpegKitEngine
-import com.tanmaydatta.onecraft.data.local.AudioFormatPref
-import com.tanmaydatta.onecraft.data.local.PreferredVideoFormatPref
+import com.tanmaydatta.onecraft.converter.Media3MediaEngine
 import com.tanmaydatta.onecraft.data.local.VideoCodecPreference
 import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
 import com.tanmaydatta.onecraft.data.model.MediaTrack
@@ -48,59 +46,38 @@ class HybridMediaEngineTest {
     }
 
     @Test
-    fun `ytdlp format selector encodes AV1 VP9 HEVC H264 and Opus selectors accurately`() {
-        val av1Mkv = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.VIDEO_MKV_AV1,
-            maxVideoHeightPx = 2160,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.AV1,
-            container = VideoContainerOption.MKV,
-            audioFormat = AudioFormatPref.OPUS
+    fun `newpipe normalizes shorts urls computes dedup keys and formats eta`() {
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            NewPipeEngine.normalizeMediaUrl("https://youtube.com/shorts/dQw4w9WgXcQ?si=abc")
         )
-        assertTrue(av1Mkv.contains("vcodec^=av01"))
-        assertTrue(av1Mkv.contains("height<=2160"))
-        assertTrue(av1Mkv.contains("acodec^=opus"))
-
-        val hevcMp4 = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.VIDEO_MP4_HIGH,
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.HEVC,
-            container = VideoContainerOption.MP4,
-            audioFormat = AudioFormatPref.M4A
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            NewPipeEngine.normalizeMediaUrl("https://youtu.be/dQw4w9WgXcQ?t=12")
         )
-        assertTrue(hevcMp4.contains("vcodec^=hev1"))
-        assertTrue(hevcMp4.contains("acodec^=mp4a"))
-
-        val vp9 = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.VIDEO_MKV_HIGH,
-            maxVideoHeightPx = 1440,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.VP9,
-            container = VideoContainerOption.MKV
+        assertEquals(
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            NewPipeEngine.normalizeMediaUrl("https://www.youtube.com/embed/dQw4w9WgXcQ")
         )
-        assertTrue(vp9.contains("vcodec^=vp9") || vp9.contains("vcodec^=vp09"))
-
-        val opusOnly = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.AUDIO_OPUS_HIGH,
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            audioFormat = AudioFormatPref.OPUS
+        assertEquals(
+            NewPipeEngine.canonicalDedupKey("https://youtube.com/shorts/dQw4w9WgXcQ?si=1"),
+            NewPipeEngine.canonicalDedupKey("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=abc")
         )
-        assertTrue(opusOnly.startsWith("bestaudio[acodec^=opus]"))
+        assertEquals("45s", NewPipeEngine.formatEtaSeconds(45L))
+        assertEquals("2m 05s", NewPipeEngine.formatEtaSeconds(125L))
     }
 
     @Test
-    fun `ffmpeg codec badge normalizer maps native codec strings to clean pills`() {
-        assertEquals("AV1", FfmpegKitEngine.normalizeCodecBadge("av01.0.08M.08"))
-        assertEquals("AV1", FfmpegKitEngine.normalizeCodecBadge("libsvtav1"))
-        assertEquals("HEVC", FfmpegKitEngine.normalizeCodecBadge("hevc"))
-        assertEquals("HEVC", FfmpegKitEngine.normalizeCodecBadge("hvc1"))
-        assertEquals("VP9", FfmpegKitEngine.normalizeCodecBadge("vp09.00.41.08"))
-        assertEquals("H.264", FfmpegKitEngine.normalizeCodecBadge("avc1.640028"))
-        assertEquals("OPUS", FfmpegKitEngine.normalizeCodecBadge("opus"))
-        assertEquals("MP3", FfmpegKitEngine.normalizeCodecBadge("libmp3lame"))
-        assertEquals("FLAC", FfmpegKitEngine.normalizeCodecBadge("flac"))
+    fun `media3 codec badge normalizer maps native codec strings to clean pills`() {
+        assertEquals("AV1", Media3MediaEngine.normalizeCodecBadge("av01.0.08M.08"))
+        assertEquals("AV1", Media3MediaEngine.normalizeCodecBadge("libsvtav1"))
+        assertEquals("HEVC", Media3MediaEngine.normalizeCodecBadge("hevc"))
+        assertEquals("HEVC", Media3MediaEngine.normalizeCodecBadge("hvc1"))
+        assertEquals("VP9", Media3MediaEngine.normalizeCodecBadge("vp09.00.41.08"))
+        assertEquals("H.264", Media3MediaEngine.normalizeCodecBadge("avc1.640028"))
+        assertEquals("OPUS", Media3MediaEngine.normalizeCodecBadge("opus"))
+        assertEquals("MP3", Media3MediaEngine.normalizeCodecBadge("libmp3lame"))
+        assertEquals("FLAC", Media3MediaEngine.normalizeCodecBadge("flac"))
     }
 
     @Test
@@ -323,87 +300,13 @@ class HybridMediaEngineTest {
     }
 
     @Test
-    fun `ffmpeg mux args map both video and audio and encode AAC 192k for MP4`() {
-        val video = java.io.File("/tmp/test_video.mp4")
-        val audio = java.io.File("/tmp/test_audio.webm")
-        val outputMp4 = java.io.File("/tmp/test_output.mp4")
-        val outputMkv = java.io.File("/tmp/test_output.mkv")
-
-        val mp4Args = FfmpegKitEngine.buildMuxArgs(
-            videoFile = video,
-            audioFile = audio,
-            outputFile = outputMp4,
-            container = VideoContainerOption.MP4
-        )
-        val mp4Cmd = mp4Args.joinToString(" ")
-        assertTrue(mp4Cmd.contains("-map 0:v:0 -map 1:a:0"))
-        assertTrue(mp4Cmd.contains("-c:v copy"))
-        assertTrue(mp4Cmd.contains("-c:a aac -b:a 192k"))
-        assertTrue(mp4Cmd.contains("-movflags +faststart"))
-
-        val mkvArgs = FfmpegKitEngine.buildMuxArgs(
-            videoFile = video,
-            audioFile = audio,
-            outputFile = outputMkv,
-            container = VideoContainerOption.MKV
-        )
-        val mkvCmd = mkvArgs.joinToString(" ")
-        assertTrue(mkvCmd.contains("-map 0:v:0 -map 1:a:0"))
-        assertTrue(mkvCmd.contains("-c:v copy -c:a copy"))
-    }
-
-    @Test
-    fun `ytdlp separate stream selector and default auto update repo are configured properly`() {
-        val sepMp4 = YtDlpEngine.buildSeparateVideoAudioSelector(
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.H264,
-            container = VideoContainerOption.MP4
-        )
-        val parts = sepMp4.split(",")
-        assertEquals(2, parts.size)
-        assertTrue(parts[0].contains("bv[height<=1080]"))
-        assertTrue(parts[1].contains("ba[acodec^=mp4a]"))
-
-        val mp4Selector = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.VIDEO_MP4_HIGH,
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.AUTO,
-            container = VideoContainerOption.MP4
-        )
-        assertTrue(mp4Selector.contains("+(ba[acodec^=mp4a]/ba[ext=m4a]/ba)"))
-
+    fun `default auto update repo is configured properly`() {
         assertEquals("tanmaydatta-15/OneCraft-", com.tanmaydatta.onecraft.data.local.OneCraftSettings().updateRepoSlug)
         assertEquals("tanmaydatta-15/OneCraft-", com.tanmaydatta.onecraft.data.local.PreferencesManager.DEFAULT_UPDATE_REPO_SLUG)
     }
 
     @Test
-    fun `hevc plus opus streams route to lossless mkv remux without transcoding`() {
-        val hevcMkvSelector = YtDlpEngine.buildFormatSelector(
-            preset = DownloadFormatPreset.VIDEO_MKV_HEVC,
-            maxVideoHeightPx = 1080,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.HEVC,
-            container = VideoContainerOption.MKV,
-            audioFormat = AudioFormatPref.OPUS
-        )
-        assertTrue(hevcMkvSelector.contains("vcodec^=hev1"))
-        assertTrue(hevcMkvSelector.contains("vcodec^=hvc1"))
-        assertTrue(hevcMkvSelector.contains("acodec^=opus"))
-
-        val hevcSepSelector = YtDlpEngine.buildSeparateVideoAudioSelector(
-            maxVideoHeightPx = 2160,
-            preferredVideoFormat = PreferredVideoFormatPref.QUALITY,
-            preferredCodec = VideoCodecPreference.HEVC,
-            container = VideoContainerOption.MKV,
-            audioFormat = AudioFormatPref.OPUS
-        )
-        val sepParts = hevcSepSelector.split(",")
-        assertEquals(2, sepParts.size)
-        assertTrue(sepParts[0].contains("vcodec^=hev1"))
-        assertTrue(sepParts[1].contains("ba[acodec^=opus]"))
-
+    fun `hevc plus opus streams route to lossless mkv container`() {
         // Auto-upgrade to MKV when HEVC video + Opus audio are paired even if MP4 was initially requested
         assertEquals(
             VideoContainerOption.MKV,
@@ -436,18 +339,6 @@ class HybridMediaEngineTest {
                 audioExtension = "m4a"
             )
         )
-
-        // Lossless MKV mux command maps both video & audio with stream copy (-c:v copy -c:a copy)
-        val mkvArgs = FfmpegKitEngine.buildMuxArgs(
-            videoFile = java.io.File("/tmp/hevc_video.mp4"),
-            audioFile = java.io.File("/tmp/opus_audio.webm"),
-            outputFile = java.io.File("/tmp/output_hevc_opus.mkv"),
-            container = VideoContainerOption.MKV
-        )
-        val mkvCmd = mkvArgs.joinToString(" ")
-        assertTrue(mkvCmd.contains("-map 0:v:0 -map 1:a:0"))
-        assertTrue(mkvCmd.contains("-c:v copy -c:a copy"))
-        assertFalse(mkvCmd.contains("-c:a aac"))
     }
 
     @Test
