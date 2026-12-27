@@ -17,7 +17,7 @@ version = "4.1.0"
 edition = "2021"
 license = "GPL-3.0-only"
 authors = ["Tanmay Datta <tanmaydatta-15@users.noreply.github.com>"]
-repository = "https://github.com/tanmaydatta-15/OneCraft-"
+repository = "https://github.com/tanmaydatta-15/OneCraft"
 
 [workspace.dependencies]
 jni = "0.21"

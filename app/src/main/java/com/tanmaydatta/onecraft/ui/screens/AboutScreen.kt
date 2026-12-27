@@ -78,7 +78,7 @@ import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
 import com.tanmaydatta.onecraft.ui.components.GlassBackButton
 import com.tanmaydatta.onecraft.ui.components.TopEdgeFrost
 
-private const val GITHUB_REPO_URL = "https://github.com/tanmaydatta-15/OneCraft-"
+private const val GITHUB_REPO_URL = "https://github.com/tanmaydatta-15/OneCraft"
 private const val DEV_INSTAGRAM_URL = "https://www.instagram.com/tanmay.sudo"
 
 private val OPEN_SOURCE_LICENSES_TEXT = """
@@ -313,7 +313,7 @@ fun AboutScreen(
                         AboutGroupRow(
                             icon = Icons.Rounded.Code,
                             title = "Source code",
-                            subtitle = "github.com/tanmaydatta-15/OneCraft- · GPL v3",
+                            subtitle = "github.com/tanmaydatta-15/OneCraft · GPL v3",
                             onClick = { openUrl(GITHUB_REPO_URL) },
                             testTag = "about_source_code_row"
                         )

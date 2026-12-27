@@ -130,7 +130,7 @@ class RustCoreBridgeTest {
             OneCraftCoreBridge.stripTrackingParams("https://example.com/watch?v=123&utm_source=x&fbclid=abc&si=999")
         )
         assertEquals("PdfCraft", OneCraftCoreBridge.resolveDeepLinkRoute("/storage/emulated/0/Docs/report.pdf", "application/pdf"))
-        assertEquals("Browser", OneCraftCoreBridge.resolveDeepLinkRoute("https://github.com/tanmaydatta-15/OneCraft-"))
+        assertEquals("Browser", OneCraftCoreBridge.resolveDeepLinkRoute("https://github.com/tanmaydatta-15/OneCraft"))
         assertEquals("VideoPlayer", OneCraftCoreBridge.resolveDeepLinkRoute("/movies/demo.mkv", "video/x-matroska"))
 
         assertEquals("PDF", OneCraftCoreBridge.classifyDocumentExtension("spec.pdf").category)

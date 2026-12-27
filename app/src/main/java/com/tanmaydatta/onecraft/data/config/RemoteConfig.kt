@@ -30,7 +30,7 @@ data class RemoteConfigState(
     val communityPrompts: Boolean = false,
     val discord: String = "",
     val donate: String = "",
-    val github: String = "https://github.com/tanmaydatta-15/OneCraft-",
+    val github: String = "https://github.com/tanmaydatta-15/OneCraft",
     val tv: String = "",
     val web: String = "",
     val title: String = "",

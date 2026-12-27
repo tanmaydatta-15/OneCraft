@@ -169,7 +169,7 @@ object AutoTagEngine {
         val url = "https://itunes.apple.com/search?term=$encoded&media=music&entity=song&limit=5$countryParam"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "OneCraft/3.x (https://github.com/tanmaydatta-15/OneCraft-)")
+            .header("User-Agent", "OneCraft/3.x (https://github.com/tanmaydatta-15/OneCraft)")
             .build()
         return httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) {
@@ -259,7 +259,7 @@ object AutoTagEngine {
                             val ok = runCatching {
                                 val artReq = Request.Builder()
                                     .url(artUrl)
-                                    .header("User-Agent", "OneCraft/3.x (https://github.com/tanmaydatta-15/OneCraft-)")
+                                    .header("User-Agent", "OneCraft/3.x (https://github.com/tanmaydatta-15/OneCraft)")
                                     .build()
                                 httpClient.newCall(artReq).execute().use { artResp ->
                                     val bytes = artResp.body?.bytes()

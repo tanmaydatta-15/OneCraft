@@ -301,8 +301,8 @@ class HybridMediaEngineTest {
 
     @Test
     fun `default auto update repo is configured properly`() {
-        assertEquals("tanmaydatta-15/OneCraft-", com.tanmaydatta.onecraft.data.local.OneCraftSettings().updateRepoSlug)
-        assertEquals("tanmaydatta-15/OneCraft-", com.tanmaydatta.onecraft.data.local.PreferencesManager.DEFAULT_UPDATE_REPO_SLUG)
+        assertEquals("tanmaydatta-15/OneCraft", com.tanmaydatta.onecraft.data.local.OneCraftSettings().updateRepoSlug)
+        assertEquals("tanmaydatta-15/OneCraft", com.tanmaydatta.onecraft.data.local.PreferencesManager.DEFAULT_UPDATE_REPO_SLUG)
     }
 
     @Test

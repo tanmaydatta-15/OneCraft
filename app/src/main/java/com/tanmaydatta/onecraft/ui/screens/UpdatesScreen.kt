@@ -524,7 +524,7 @@ fun UpdatesScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text("Installed: $installedVersionLabel", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
-                                Text("Channel: GitHub Releases (tanmaydatta-15/OneCraft-)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                                Text("Channel: GitHub Releases (tanmaydatta-15/OneCraft)", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                 if (release != null) {
                                     Text("Latest tag: ${release.tagName}", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                                     Text(

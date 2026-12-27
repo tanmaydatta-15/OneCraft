@@ -4,7 +4,7 @@
  * Uses WorkManager (NetworkType.CONNECTED) with HTTP ETag / If-None-Match conditional requests to:
  *   1. Silently keep yt-dlp and hosted non-executable data/asset bundles in filesDir/ current
  *      using SHA-256 verification and atomic temp-file swap + rollback on failure.
- *   2. Silently check update_manifest.json on tanmaydatta-15/OneCraft-, pre-download and
+ *   2. Silently check update_manifest.json on tanmaydatta-15/OneCraft, pre-download and
  *      SHA-256-verify update-arm64.patch (via VcdiffPatchApplier), and expose a single
  *      one-tap "Restart to update" StateFlow handed straight to PackageInstaller.
  *
@@ -58,7 +58,7 @@ object AutoComponentUpdater {
     private const val WORK_PERIODIC_APP_UPDATE = "onecraft_silent_app_update_periodic"
     private const val WORK_LAUNCH_APP_UPDATE = "onecraft_silent_app_update_launch"
     private const val YTDLP_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
-    internal const val DEFAULT_GITHUB_REPO = "tanmaydatta-15/OneCraft-"
+    internal const val DEFAULT_GITHUB_REPO = "tanmaydatta-15/OneCraft"
 
     private val _readyAppUpdate = MutableStateFlow<ReadyAppUpdate?>(null)
     val readyAppUpdate: StateFlow<ReadyAppUpdate?> = _readyAppUpdate.asStateFlow()

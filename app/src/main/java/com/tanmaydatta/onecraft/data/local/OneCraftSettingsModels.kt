@@ -318,7 +318,7 @@ data class OneCraftSettings(
     // Auto Update (GitHub Releases / Direct Feed)
     val autoUpdateEnabled: Boolean = true,
     val updateChannel: UpdateChannelPref = UpdateChannelPref.STABLE,
-    val updateRepoSlug: String = "tanmaydatta-15/OneCraft-",
+    val updateRepoSlug: String = "tanmaydatta-15/OneCraft",
     val directUpdateFeedUrl: String = "",
 
     // Media Downloader (NewPipe Extractor + Media3)

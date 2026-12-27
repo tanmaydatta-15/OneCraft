@@ -12,7 +12,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/tanmaydatta-15/OneCraft-/releases/latest"><img src="https://img.shields.io/badge/release-v3.0.0-1A73E8?style=for-the-badge" alt="Version v3.0.0" /></a>
+  <a href="https://github.com/tanmaydatta-15/OneCraft/releases/latest"><img src="https://img.shields.io/badge/release-v3.0.0-1A73E8?style=for-the-badge" alt="Version v3.0.0" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-111111?style=for-the-badge" alt="GPL-3.0" /></a>
   <img src="https://img.shields.io/badge/core-Rust%20%2B%20JNI-CE422B?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Core" />
   <img src="https://img.shields.io/badge/ui-Kotlin%20%2B%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin Jetpack Compose" />
@@ -58,7 +58,7 @@
 
 ## Acknowledgements &amp; License
 
-Built by **Tanmay Datta** ([`tanmaydatta-15`](https://github.com/tanmaydatta-15/OneCraft-)).
+Built by **Tanmay Datta** ([`tanmaydatta-15`](https://github.com/tanmaydatta-15/OneCraft)).
 
 Special thanks to **OpenTune / NepTune** (GPL-3.0) for the Jetpack Compose Material 3 player UI, floating glass dock, spring sheet architecture, and cover-art color extraction concepts.
 
