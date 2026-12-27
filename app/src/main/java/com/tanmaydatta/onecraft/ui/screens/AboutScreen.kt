@@ -275,17 +275,6 @@ fun AboutScreen(
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
-                                AboutCircleButton(
-                                    contentDescription = "Check for updates",
-                                    onClick = onOpenAutoUpdate
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Update,
-                                        contentDescription = null,
-                                        tint = cs.onSurface,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
                             }
                         }
                     }

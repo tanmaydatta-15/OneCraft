@@ -265,7 +265,7 @@ fun SpotifyDownloaderScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "Search songs or paste a Spotify link",
+                    text = "Search songs or paste a Spotify or YouTube link",
                     style = MaterialTheme.typography.bodyMedium,
                     color = cs.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -296,7 +296,7 @@ fun SpotifyDownloaderScreen(
                     ) {
                         if (queryText.isEmpty()) {
                             Text(
-                                text = "Paste Spotify URL or search",
+                                text = "Paste Spotify/YouTube URL or search",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = cs.onSurfaceVariant,
                                 maxLines = 1,
@@ -435,12 +435,14 @@ fun SpotifyDownloaderScreen(
                 )
             }
         } else {
-            // Header card (cover + title / Search result for: <query>)
-            item(key = "result_header") {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = cs.surfaceContainerLow,
-                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+            // Skip duplicate header card for single-track results (Spotify or YouTube track URL)
+            val showHeader = currentResolution.kind != SpotifyResultKind.TRACK || currentResolution.items.size > 1
+            if (showHeader) {
+                item(key = "result_header") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.surfaceContainerLow,
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("spotify_result_header"),
@@ -532,13 +534,15 @@ fun SpotifyDownloaderScreen(
                     }
                 }
             }
+            }
 
             // Track result rows
             items(currentResolution.items, key = { it.id }) { item ->
                 val activeTask = findDownloadTask(item)
                 val isResolvingItem = resolvingDownloadIds[item.id] == true
                 val isThisPreviewActive = activePreviewId == item.id && isPreviewPlaying
-                val warning = warningByItemId[item.id] ?: item.warningMessage
+                val taskError = activeTask?.takeIf { it.status == JobStatus.FAILED }?.errorMessage?.takeIf { it.isNotBlank() }
+                val warning = taskError ?: warningByItemId[item.id] ?: item.warningMessage
 
                 SpotifyTrackResultCard(
                     item = item,
@@ -577,11 +581,13 @@ private fun SpotifyTrackResultCard(
     onDownloadClick: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
+    val isFailed = downloadTask?.status == JobStatus.FAILED
     val isDownloading = downloadTask != null &&
         (downloadTask.status == JobStatus.RUNNING || downloadTask.status == JobStatus.QUEUED)
     val isCompleted = downloadTask?.status == JobStatus.COMPLETED
     val progress = when {
         isCompleted -> 1f
+        isFailed -> 0f
         isDownloading -> downloadTask?.progress?.coerceIn(0f, 1f) ?: 0f
         else -> 0f
     }
@@ -661,7 +667,7 @@ private fun SpotifyTrackResultCard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = cs.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
@@ -688,8 +694,16 @@ private fun SpotifyTrackResultCard(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isCompleted) SpotifySoftGreen else SpotifyGreen,
-                        contentColor = if (isCompleted) SpotifyGreen else Color.White,
+                        containerColor = when {
+                            isCompleted -> SpotifySoftGreen
+                            isFailed -> cs.errorContainer
+                            else -> SpotifyGreen
+                        },
+                        contentColor = when {
+                            isCompleted -> SpotifyGreen
+                            isFailed -> cs.onErrorContainer
+                            else -> Color.White
+                        },
                         disabledContainerColor = SpotifyGreen.copy(alpha = 0.7f),
                         disabledContentColor = Color.White,
                     ),
@@ -712,6 +726,9 @@ private fun SpotifyTrackResultCard(
                             Spacer(Modifier.width(4.dp))
                             Text("Saved", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
+                        isFailed -> {
+                            Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
                         else -> {
                             Text("Download MP3", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
@@ -724,8 +741,8 @@ private fun SpotifyTrackResultCard(
                 WarningBanner(text = warningMessage.orEmpty())
             }
 
-            // Thin #1DB954 linear progress bar (0–100%)
-            if (isDownloading || isCompleted || isResolvingDownload) {
+            // Thin #1DB954 linear progress bar (0–100%), hidden on failure
+            if (!isFailed && (isDownloading || isCompleted || isResolvingDownload)) {
                 if (isResolvingDownload && !isDownloading) {
                     LinearProgressIndicator(
                         color = SpotifyGreen,

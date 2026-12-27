@@ -449,11 +449,11 @@ fun OneCraftApp(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            val pendingRelease = uiState.availableRelease
+                            val readyUpdate by com.tanmaydatta.onecraft.updater.AutoComponentUpdater.readyAppUpdate.collectAsStateWithLifecycle()
                             AnimatedVisibility(
-                                visible = pendingRelease != null && !uiState.dismissedOtaBanner
+                                visible = readyUpdate != null
                             ) {
-                                pendingRelease?.let { rel ->
+                                readyUpdate?.let { ready ->
                                     Surface(
                                         shape = RoundedCornerShape(18.dp),
                                         color = MaterialTheme.colorScheme.primaryContainer,
@@ -461,8 +461,13 @@ fun OneCraftApp(
                                             .fillMaxWidth()
                                             .widthIn(max = 760.dp)
                                             .padding(horizontal = 14.dp, vertical = 6.dp)
-                                            .clickable { viewModel.openAutoUpdate(true) }
-                                            .testTag("ota_update_banner")
+                                            .clickable {
+                                                com.tanmaydatta.onecraft.updater.AutoComponentUpdater.installReadyUpdate(context)
+                                                    .onFailure { err ->
+                                                        viewModel.showStatus(err.message ?: "Unable to start installer")
+                                                    }
+                                            }
+                                            .testTag("ota_restart_to_update_banner")
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -479,26 +484,33 @@ fun OneCraftApp(
                                             )
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    text = "Update ${rel.resolvedVersionLabel} available",
+                                                    text = "Update ${ready.versionLabel} ready",
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                                 )
                                                 Text(
-                                                    text = "Tap to download & install from GitHub",
+                                                    text = "Downloaded & SHA-256 verified in background",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                                                 )
                                             }
                                             FilledTonalButton(
-                                                onClick = { viewModel.openAutoUpdate(true) },
+                                                onClick = {
+                                                    com.tanmaydatta.onecraft.updater.AutoComponentUpdater.installReadyUpdate(context)
+                                                        .onFailure { err ->
+                                                            viewModel.showStatus(err.message ?: "Unable to start installer")
+                                                        }
+                                                },
                                                 shape = CircleShape,
-                                                modifier = Modifier.testTag("ota_banner_update_btn")
+                                                modifier = Modifier.testTag("ota_restart_to_update_btn")
                                             ) {
-                                                Text("Update", style = MaterialTheme.typography.labelMedium)
+                                                Text("Restart to update", style = MaterialTheme.typography.labelMedium)
                                             }
                                             IconButton(
-                                                onClick = viewModel::dismissOtaBanner
+                                                onClick = {
+                                                    com.tanmaydatta.onecraft.updater.AutoComponentUpdater.dismissReadyBanner(context, ready.versionLabel)
+                                                }
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.Close,

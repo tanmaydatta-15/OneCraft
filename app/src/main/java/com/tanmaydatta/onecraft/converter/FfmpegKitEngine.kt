@@ -602,7 +602,8 @@ object FfmpegKitEngine {
         args: List<String>,
         expectedDurationMs: Long,
         onProgress: (Float) -> Unit,
-        outputFile: File
+        outputFile: File,
+        timeoutSeconds: Long = 60L
     ): Result<File> {
         return runCatching {
             if (!ensureInitialized()) {
@@ -611,6 +612,9 @@ object FfmpegKitEngine {
             val bin = resolvedFfmpegBinary ?: error("FFmpeg binary path missing")
             val command = buildList {
                 add(bin.absolutePath)
+                if (args.none { it == "-nostdin" }) {
+                    add("-nostdin")
+                }
                 addAll(args)
             }
             val pb = ProcessBuilder(command).redirectErrorStream(true)
@@ -630,8 +634,26 @@ object FfmpegKitEngine {
                 pb.environment()["LD_LIBRARY_PATH"] = if (existing.isBlank()) joined else "$joined${File.pathSeparator}$existing"
             }
 
+            val effectiveTimeoutSec = maxOf(
+                timeoutSeconds,
+                if (expectedDurationMs > 0L) ((expectedDurationMs / 1000L) / 2L).coerceIn(60L, 240L) else 60L
+            )
+            val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
             val process = pb.start()
+            // Close stdin immediately so FFmpeg can never block waiting for interactive input.
+            runCatching { process.outputStream.close() }
             activeProcesses[taskId] = process
+
+            val scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+                Thread(r, "ffmpeg-watchdog-$taskId").apply { isDaemon = true }
+            }
+            val watchdog = scheduler.schedule({
+                if (process.isAlive) {
+                    timedOut.set(true)
+                    runCatching { process.destroyForcibly() }
+                }
+            }, effectiveTimeoutSec, java.util.concurrent.TimeUnit.SECONDS)
+
             val fullLogs = StringBuilder()
             val tailLogs = ArrayDeque<String>(64)
             try {
@@ -657,9 +679,18 @@ object FfmpegKitEngine {
                         }
                     }
                 }
-                val exitCode = process.waitFor()
+                val finished = process.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)
+                if (!finished) {
+                    timedOut.set(true)
+                    runCatching { process.destroyForcibly() }
+                }
+                val exitCode = if (finished) process.exitValue() else -1
                 val wasCancelled = !activeProcesses.containsKey(taskId)
                 activeProcesses.remove(taskId)
+                if (timedOut.get()) {
+                    runCatching { outputFile.delete() }
+                    error("FFmpeg timed out after ${effectiveTimeoutSec}s")
+                }
                 if (wasCancelled) {
                     runCatching { outputFile.delete() }
                     error("Cancelled")
@@ -668,15 +699,18 @@ object FfmpegKitEngine {
                     runCatching { outputFile.delete() }
                     val fullStderr = fullLogs.toString().trim()
                     if (fullStderr.isNotBlank()) {
-                        android.util.Log.e("FfmpegKitEngine", "FFmpeg failed (exit=$exitCode) cmd=${command.joinToString(" ")}\n$fullStderr")
+                        android.util.Log.e("FfmpegKitEngine", "FFmpeg failed (exit=$exitCode)\n$fullStderr")
                     }
-                    val snippet = fullStderr.ifBlank { tailLogs.joinToString("\n") }
-                    error("FFmpeg exited ($exitCode): $snippet")
+                    val snippet = tailLogs.takeLast(8).joinToString(" ").ifBlank { fullStderr.take(240) }
+                    error("FFmpeg failed (exit $exitCode): $snippet")
                 }
                 onProgress(1f)
                 outputFile
             } finally {
+                watchdog.cancel(true)
+                scheduler.shutdownNow()
                 activeProcesses.remove(taskId)
+                if (process.isAlive) runCatching { process.destroyForcibly() }
             }
         }
     }

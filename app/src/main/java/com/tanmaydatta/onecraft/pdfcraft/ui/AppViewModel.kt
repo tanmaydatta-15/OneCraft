@@ -220,29 +220,41 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     private suspend fun openFile(eng: Engine, uri: Uri, file: File, password: String?) {
         try {
             document?.let { saveAndClose(eng, it) }
+            // Phase 1 (< 300ms): Fast open via cached PdfRenderer for immediate page 1 display.
             val info = eng.command { open(file.absolutePath, password) }
             val images = PageImages(eng, info.id, viewModelScope, imageBudget)
             val source = uri.takeIf { it.scheme == "content" || it.scheme == "file" }
             val doc = OpenDocument(info.id, info, source, file, images, password, eng, viewModelScope)
             doc.fromOtherApp = otherAppUri == uri
-            val (recent, writable) = withContext(Dispatchers.IO) {
-                recents.list().firstOrNull { it.uri == uri.toString() } to (source == null || files.canWrite(source))
+            val recent = withContext(Dispatchers.IO) {
+                recents.list().firstOrNull { it.uri == uri.toString() }
             }
-            doc.writable = writable
-            loadLinks(eng, doc)
             doc.controller.nightMode = savedNightMode
             doc.viewer.switchMode(savedPageMode, savedSpread)
-            // a file left in Reading Mode reopens in it, unless it was opened for a tool
             readingMode = recent?.reading == true && pendingTool == null
             document = doc
-            if (doc.info.signed) announceSignatures(doc)
-            startPendingTool(doc)
             pendingPage = recent?.lastPage?.takeIf { it in 0 until info.pages.size }
             pendingSpot = recent?.takeIf { pendingPage != null && it.lastX >= 0f && it.lastY >= 0f }?.let { Triple(it.lastX, it.lastY, it.lastZoom) }
-            withContext(Dispatchers.IO) {
-                recents.touch(RecentFile(uri.toString(), info.name, System.currentTimeMillis(), info.pages.size, file.length(), recent?.lastPage ?: 0))
+
+            // Phase 2 (background IO): Hydrate PDFBox metadata, outline, links, forms & signatures.
+            viewModelScope.launch {
+                val writable = withContext(Dispatchers.IO) {
+                    source == null || files.canWrite(source)
+                }
+                if (document !== doc) return@launch
+                doc.writable = writable
+                val fullInfo = runCatching { eng.command { hydrateFullDocumentInfo(doc.id) } }.getOrNull()
+                if (document !== doc) return@launch
+                if (fullInfo != null) doc.update(fullInfo)
+                loadLinks(eng, doc)
+                if (document !== doc) return@launch
+                if (doc.info.signed || doc.signatures.isNotEmpty()) announceSignatures(doc)
+                startPendingTool(doc)
+                withContext(Dispatchers.IO) {
+                    recents.touch(RecentFile(uri.toString(), doc.info.name, System.currentTimeMillis(), doc.info.pages.size, file.length(), recent?.lastPage ?: 0))
+                }
+                refreshRecents()
             }
-            refreshRecents()
         } catch (e: MobileException.NeedsPassword) {
             passwordRequest = PasswordRequest(uri, file, wrong = false)
         } catch (e: MobileException.WrongPassword) {
@@ -1195,7 +1207,15 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     /** Create PDF starts on its own page of sources (photos, files, a scan), as the reference's. */
     fun openCreate() { toolScreen = ToolScreen.Create }
     fun openCrop(doc: OpenDocument) { toolScreen = ToolScreen.Crop(doc) }
-    fun startScan() { toolScreen = ToolScreen.Scan }
+    var externalScanLauncher: (() -> Unit)? = null
+    fun startScan() {
+        val launcher = externalScanLauncher
+        if (launcher != null) {
+            launcher()
+        } else {
+            tell("Google Document Scanner is unavailable (check Play Services).")
+        }
+    }
 
     /** Recognize text: make scanned pages searchable and selectable. */
     fun recognizeText(doc: OpenDocument) {
@@ -1684,13 +1704,38 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
         editing = para
     }
 
+    /** Save an editable copy of a signed PDF so the original /ByteRange stays untouched. */
+    fun editUnsignedCopy(doc: OpenDocument) {
+        val eng = engine ?: return
+        viewModelScope.launch {
+            try {
+                val baseName = doc.name.removeSuffix(".pdf").removeSuffix(".PDF")
+                val outDir = File(getApplication<Application>().filesDir, "pdfcraft/copies").apply { mkdirs() }
+                val copyFile = File(outDir, "${baseName}_editable.pdf")
+                withContext(Dispatchers.IO) {
+                    doc.file.copyTo(copyFile, overwrite = true)
+                }
+                pendingTool = com.tanmaydatta.onecraft.pdfcraft.ui.home.FileTool.Edit
+                openFile(eng, Uri.fromFile(copyFile), copyFile, doc.password)
+                tell("Opened editable copy — original signature preserved.")
+            } catch (e: Exception) {
+                tell("Could not create editable copy: ${e.message ?: "error"}")
+            }
+        }
+    }
+
     /** Write the paragraph being typed in into the page (when it changed) and stop typing. */
     fun commitInlineEdit(doc: OpenDocument) {
         val para = editing ?: return
         val text = editDraft ?: para.text
         editing = null
         editDraft = null
-        if (text != para.text) runTool(doc, "text_edit", mapOf("page" to para.page + 1, "paragraph" to para.number, "text" to text))
+        if (text != para.text) {
+            runTool(doc, "text_edit", mapOf("page" to para.page + 1, "paragraph" to para.number, "text" to text)) { res ->
+                val notice = res.optString("notice").takeIf { it.isNotBlank() && it != "null" }
+                if (notice != null) tell(notice)
+            }
+        }
     }
 
     private fun paraArgs(para: com.tanmaydatta.onecraft.pdfcraft.ui.viewer.Paragraph) = mapOf<String, Any?>("page" to para.page + 1, "paragraph" to para.number)

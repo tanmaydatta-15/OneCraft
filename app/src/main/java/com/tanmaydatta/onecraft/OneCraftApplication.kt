@@ -117,6 +117,8 @@ class OneCraftApplication : Application(), ImageLoaderFactory {
             _isFfmpegReady.value = ffmpegOk
             _isEngineReady.value = ytdlOk
         }
+
+        com.tanmaydatta.onecraft.updater.AutoComponentUpdater.schedule(applicationContext)
     }
 
     private fun installCrashLogger() {

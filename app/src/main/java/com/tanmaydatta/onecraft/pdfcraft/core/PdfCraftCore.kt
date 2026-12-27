@@ -319,44 +319,106 @@ class MobileSession {
     private class OpenDocHandle(
         val id: ULong,
         val file: File,
-        var originalRawBytes: ByteArray,
+        var originalRawBytes: ByteArray? = null,
         var password: String?,
         var generation: Long = 1L,
         var dirty: Boolean = false,
         var commentsHidden: Boolean = false,
         var infoCache: DocumentInfo? = null,
         var renderFile: File? = null,
+        var cachedPfd: ParcelFileDescriptor? = null,
+        var cachedRenderer: PdfRenderer? = null,
+        var cachedPdDoc: PDDocument? = null,
+        var fullLoaded: Boolean = false,
+        var lastEditNotice: String? = null,
+        val undoStack: ArrayDeque<Pair<String, ByteArray>> = ArrayDeque(),
+        val redoStack: ArrayDeque<Pair<String, ByteArray>> = ArrayDeque(),
         val lock: Any = Any(),
         val pagePlainTexts: MutableMap<Int, String> = HashMap(),
+        val pageTextRuns: MutableMap<Int, List<EditableTextRun>> = HashMap(),
     )
 
     private fun handleOf(doc: ULong): OpenDocHandle =
         docs[doc] ?: throw MobileException.Failed("Document is not open")
 
-    private fun loadPdDoc(handle: OpenDocHandle): PDDocument {
-        val bytes = handle.originalRawBytes
-        return if (!handle.password.isNullOrEmpty()) {
-            PDDocument.load(ByteArrayInputStream(bytes), handle.password)
-        } else {
-            PDDocument.load(ByteArrayInputStream(bytes))
+    private fun ensureRawBytes(handle: OpenDocHandle): ByteArray {
+        synchronized(handle.lock) {
+            handle.originalRawBytes?.let { return it }
+            val loaded = handle.file.readBytes()
+            handle.originalRawBytes = loaded
+            return loaded
+        }
+    }
+
+    private fun getOrLoadPdDoc(handle: OpenDocHandle): PDDocument {
+        synchronized(handle.lock) {
+            handle.cachedPdDoc?.let { return it }
+            val bytes = ensureRawBytes(handle)
+            val pd = if (!handle.password.isNullOrEmpty()) {
+                PDDocument.load(ByteArrayInputStream(bytes), handle.password)
+            } else {
+                PDDocument.load(ByteArrayInputStream(bytes))
+            }
+            handle.cachedPdDoc = pd
+            return pd
+        }
+    }
+
+    private fun invalidateRenderAndDocCaches(handle: OpenDocHandle) {
+        synchronized(handle.lock) {
+            runCatching { handle.cachedRenderer?.close() }
+            handle.cachedRenderer = null
+            runCatching { handle.cachedPfd?.close() }
+            handle.cachedPfd = null
+            runCatching { handle.cachedPdDoc?.close() }
+            handle.cachedPdDoc = null
+            if (handle.renderFile != null && handle.renderFile != handle.file) {
+                runCatching { handle.renderFile?.delete() }
+            }
+            handle.renderFile = null
+            handle.pagePlainTexts.clear()
+            handle.pageTextRuns.clear()
+            handle.infoCache = null
+        }
+    }
+
+    private fun getOrOpenRenderer(handle: OpenDocHandle): PdfRenderer {
+        synchronized(handle.lock) {
+            handle.cachedRenderer?.let { return it }
+            val file = ensureRenderableFile(handle)
+            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            return try {
+                val renderer = PdfRenderer(pfd)
+                handle.cachedPfd = pfd
+                handle.cachedRenderer = renderer
+                renderer
+            } catch (t: Throwable) {
+                runCatching { pfd.close() }
+                throw t
+            }
         }
     }
 
     private fun ensureRenderableFile(handle: OpenDocHandle): File {
         handle.renderFile?.let { if (it.isFile) return it }
-        if (handle.password.isNullOrEmpty()) {
+        if (handle.password.isNullOrEmpty() && !handle.dirty) {
             handle.renderFile = handle.file
             return handle.file
         }
-        // Decrypt ONLY a temporary copy for Android PdfRenderer display;
-        // originalRawBytes + handle.password remain untouched for /ByteRange signature verification!
         val ctx = PdfCraftRuntime.appContext
         val tmpDir = ctx?.cacheDir ?: handle.file.parentFile ?: File(".")
         val decFile = File.createTempFile("pdfcraft_view_", ".pdf", tmpDir)
         runCatching {
-            PDDocument.load(ByteArrayInputStream(handle.originalRawBytes), handle.password).use { doc ->
-                doc.isAllSecurityToBeRemoved = true
-                doc.save(decFile)
+            val bytes = ensureRawBytes(handle)
+            if (handle.password.isNullOrEmpty()) {
+                decFile.writeBytes(bytes)
+            } else {
+                // Decrypt ONLY a temporary copy for Android PdfRenderer display;
+                // originalRawBytes + handle.password remain untouched for /ByteRange signature verification!
+                PDDocument.load(ByteArrayInputStream(bytes), handle.password).use { doc ->
+                    doc.isAllSecurityToBeRemoved = true
+                    doc.save(decFile)
+                }
             }
             handle.renderFile = decFile
             return decFile
@@ -364,14 +426,64 @@ class MobileSession {
         return handle.file
     }
 
+    private fun buildFastDocumentInfo(handle: OpenDocHandle): DocumentInfo {
+        val renderer = getOrOpenRenderer(handle)
+        val count = renderer.pageCount
+        val pages = (0 until count).map { idx ->
+            renderer.openPage(idx).use { p ->
+                PageInfo(
+                    width = p.width.toFloat().coerceAtLeast(1f),
+                    height = p.height.toFloat().coerceAtLeast(1f),
+                    label = (idx + 1).toString(),
+                    rotation = 0u,
+                )
+            }
+        }
+        val info = DocumentInfo(
+            id = handle.id,
+            name = handle.file.name,
+            path = handle.file.absolutePath,
+            pages = pages,
+            title = null,
+            author = null,
+            subject = null,
+            keywords = null,
+            creator = null,
+            producer = null,
+            created = null,
+            modified = null,
+            pdfVersion = "1.7",
+            fileSize = handle.file.length().toULong(),
+            encrypted = !handle.password.isNullOrEmpty(),
+            tagged = false,
+            readOnlyReason = null,
+            allowsPrinting = true,
+            allowsCopying = true,
+            allowsAnnotation = true,
+            allowsFormFilling = true,
+            allowsAssembly = true,
+            dirty = handle.dirty,
+            undo = handle.undoStack.lastOrNull()?.first,
+            redo = handle.redoStack.lastOrNull()?.first,
+            fields = 0u,
+            hasOutline = false,
+            attachments = 0u,
+            signed = false,
+            commentsHidden = handle.commentsHidden,
+            generation = handle.generation.toULong(),
+        )
+        handle.infoCache = info
+        return info
+    }
+
     private fun buildDocumentInfo(handle: OpenDocHandle): DocumentInfo {
-        val doc = try {
-            loadPdDoc(handle)
+        val pd = try {
+            synchronized(handle.lock) { getOrLoadPdDoc(handle) }
         } catch (e: InvalidPasswordException) {
             if (handle.password.isNullOrEmpty()) throw MobileException.NeedsPassword()
             else throw MobileException.WrongPassword()
         }
-        doc.use { pd ->
+        return synchronized(handle.lock) {
             val pages = (0 until pd.numberOfPages).map { idx ->
                 val p = pd.getPage(idx)
                 val box = p.cropBox ?: p.mediaBox ?: PDRectangle.A4
@@ -394,6 +506,7 @@ class MobileSession {
             val attachments = runCatching {
                 pd.documentCatalog.names?.embeddedFiles?.names?.size ?: 0
             }.getOrDefault(0)
+            val fileSize = (handle.originalRawBytes?.size?.toLong() ?: handle.file.length()).coerceAtLeast(0L)
             val info = DocumentInfo(
                 id = handle.id,
                 name = handle.file.name,
@@ -408,18 +521,18 @@ class MobileSession {
                 created = null,
                 modified = null,
                 pdfVersion = "1.7",
-                fileSize = handle.originalRawBytes.size.toULong(),
+                fileSize = fileSize.toULong(),
                 encrypted = pd.isEncrypted,
                 tagged = pd.documentCatalog.structureTreeRoot != null,
-                readOnlyReason = if (hasSigField && sigDicts.isNotEmpty()) "Signed document — save a copy to modify" else null,
+                readOnlyReason = null,
                 allowsPrinting = perms?.canPrint() ?: true,
                 allowsCopying = perms?.canExtractContent() ?: true,
                 allowsAnnotation = perms?.canModifyAnnotations() ?: true,
                 allowsFormFilling = perms?.canFillInForm() ?: true,
                 allowsAssembly = perms?.canAssembleDocument() ?: true,
                 dirty = handle.dirty,
-                undo = null,
-                redo = null,
+                undo = handle.undoStack.lastOrNull()?.first,
+                redo = handle.redoStack.lastOrNull()?.first,
                 fields = fieldCount.toUInt(),
                 hasOutline = outline?.firstChild != null,
                 attachments = attachments.toUInt(),
@@ -427,46 +540,60 @@ class MobileSession {
                 commentsHidden = handle.commentsHidden,
                 generation = handle.generation.toULong(),
             )
+            handle.fullLoaded = true
             handle.infoCache = info
-            return info
+            info
         }
     }
 
+    /** Phase 1: open via Android PdfRenderer directly without blocking on PDFBox or signatures. */
     fun open(path: String, password: String?): DocumentInfo {
         val file = File(path)
         if (!file.isFile) throw MobileException.Failed("File not found: $path")
-        val raw = try {
-            file.readBytes()
-        } catch (e: Exception) {
-            throw MobileException.Failed("Cannot read file: ${e.message}")
-        }
         val id = nextDocId.getAndIncrement().toULong()
-        val handle = OpenDocHandle(id = id, file = file, originalRawBytes = raw, password = password)
-        val info = buildDocumentInfo(handle)
+        val handle = OpenDocHandle(id = id, file = file, originalRawBytes = null, password = password)
+        val info = if (password.isNullOrEmpty()) {
+            try {
+                buildFastDocumentInfo(handle)
+            } catch (_: SecurityException) {
+                invalidateRenderAndDocCaches(handle)
+                buildDocumentInfo(handle)
+            } catch (_: Throwable) {
+                invalidateRenderAndDocCaches(handle)
+                buildDocumentInfo(handle)
+            }
+        } else {
+            buildDocumentInfo(handle)
+        }
         docs[id] = handle
         return info
     }
 
+    /** Phase 2: hydrate metadata, outline, permissions, and cached PDDocument on background IO. */
+    fun hydrateFullDocumentInfo(doc: ULong): DocumentInfo {
+        val handle = handleOf(doc)
+        return buildDocumentInfo(handle)
+    }
+
     fun close(doc: ULong, discardChanges: Boolean) {
         val handle = docs.remove(doc) ?: return
-        if (handle.renderFile != null && handle.renderFile != handle.file) {
-            runCatching { handle.renderFile?.delete() }
-        }
+        invalidateRenderAndDocCaches(handle)
     }
 
     fun documents(): List<ULong> = docs.keys.toList()
 
     fun document(doc: ULong): DocumentInfo {
         val handle = handleOf(doc)
-        return handle.infoCache ?: buildDocumentInfo(handle)
+        return handle.infoCache ?: if (handle.fullLoaded) buildDocumentInfo(handle) else buildFastDocumentInfo(handle)
     }
 
     fun outline(doc: ULong): List<OutlineEntry> {
         val handle = handleOf(doc)
         val out = mutableListOf<OutlineEntry>()
-        runCatching {
-            loadPdDoc(handle).use { pd ->
-                val root = pd.documentCatalog.documentOutline ?: return@use
+        synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
+                val root = pd.documentCatalog.documentOutline ?: return@runCatching
                 fun walk(node: PDOutlineItem?, level: Int) {
                     var cur = node
                     while (cur != null) {
@@ -497,32 +624,27 @@ class MobileSession {
     fun renderPage(doc: ULong, page: UInt, scale: Float, tile: TileRect?): RenderedImage {
         val handle = handleOf(doc)
         synchronized(handle.lock) {
-            val file = ensureRenderableFile(handle)
-            val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-            pfd.use { fd ->
-                PdfRenderer(fd).use { renderer ->
-                    val idx = page.toInt().coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
-                    renderer.openPage(idx).use { p ->
-                        val fullW = (p.width * scale).roundToInt().coerceIn(1, 8192)
-                        val fullH = (p.height * scale).roundToInt().coerceIn(1, 8192)
-                        if (tile == null) {
-                            val bmp = Bitmap.createBitmap(fullW, fullH, Bitmap.Config.ARGB_8888)
-                            bmp.eraseColor(Color.WHITE)
-                            p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            return bitmapToRenderedImage(bmp)
-                        } else {
-                            val tw = tile.width.toInt().coerceIn(1, 4096)
-                            val th = tile.height.toInt().coerceIn(1, 4096)
-                            val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
-                            bmp.eraseColor(Color.WHITE)
-                            val m = Matrix().apply {
-                                postScale(scale, scale)
-                                postTranslate(-tile.x.toFloat(), -tile.y.toFloat())
-                            }
-                            p.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            return bitmapToRenderedImage(bmp)
-                        }
+            val renderer = getOrOpenRenderer(handle)
+            val idx = page.toInt().coerceIn(0, (renderer.pageCount - 1).coerceAtLeast(0))
+            renderer.openPage(idx).use { p ->
+                val fullW = (p.width * scale).roundToInt().coerceIn(1, 8192)
+                val fullH = (p.height * scale).roundToInt().coerceIn(1, 8192)
+                if (tile == null) {
+                    val bmp = Bitmap.createBitmap(fullW, fullH, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+                    p.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    return bitmapToRenderedImage(bmp)
+                } else {
+                    val tw = tile.width.toInt().coerceIn(1, 4096)
+                    val th = tile.height.toInt().coerceIn(1, 4096)
+                    val bmp = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+                    bmp.eraseColor(Color.WHITE)
+                    val m = Matrix().apply {
+                        postScale(scale, scale)
+                        postTranslate(-tile.x.toFloat(), -tile.y.toFloat())
                     }
+                    p.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    return bitmapToRenderedImage(bmp)
                 }
             }
         }
@@ -531,12 +653,13 @@ class MobileSession {
     fun links(doc: ULong, page: UInt): List<LinkInfo> {
         val handle = handleOf(doc)
         val out = mutableListOf<LinkInfo>()
-        runCatching {
-            loadPdDoc(handle).use { pd ->
+        synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
                 val idx = page.toInt()
-                if (idx !in 0 until pd.numberOfPages) return@use
+                if (idx !in 0 until pd.numberOfPages) return@runCatching
                 val pg = pd.getPage(idx)
-                val box = pg.cropBox ?: pg.mediaBox ?: return@use
+                val box = pg.cropBox ?: pg.mediaBox ?: return@runCatching
                 for (ann in pg.annotations) {
                     if (ann is PDAnnotationLink) {
                         val r = ann.rectangle ?: continue
@@ -557,8 +680,9 @@ class MobileSession {
     fun comments(doc: ULong): List<CommentInfo> {
         val handle = handleOf(doc)
         val out = mutableListOf<CommentInfo>()
-        runCatching {
-            loadPdDoc(handle).use { pd ->
+        synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
                 for (pIdx in 0 until pd.numberOfPages) {
                     val pg = pd.getPage(pIdx)
                     val box = pg.cropBox ?: pg.mediaBox ?: continue
@@ -603,9 +727,10 @@ class MobileSession {
     fun widgets(doc: ULong): List<WidgetInfo> {
         val handle = handleOf(doc)
         val out = mutableListOf<WidgetInfo>()
-        runCatching {
-            loadPdDoc(handle).use { pd ->
-                val form = pd.documentCatalog.acroForm ?: return@use
+        synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
+                val form = pd.documentCatalog.acroForm ?: return@runCatching
                 for (field in form.fieldTree) {
                     val kind = when (field) {
                         is PDSignatureField -> "signature"
@@ -647,9 +772,10 @@ class MobileSession {
     fun attachments(doc: ULong): List<AttachmentInfo> {
         val handle = handleOf(doc)
         val out = mutableListOf<AttachmentInfo>()
-        runCatching {
-            loadPdDoc(handle).use { pd ->
-                val names = pd.documentCatalog.names?.embeddedFiles?.names ?: return@use
+        synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
+                val names = pd.documentCatalog.names?.embeddedFiles?.names ?: return@runCatching
                 for ((name, spec) in names) {
                     val ef = spec.embeddedFile
                     out += AttachmentInfo(name, spec.fileDescription, ef?.length?.toLong()?.toULong(), false)
@@ -661,7 +787,8 @@ class MobileSession {
 
     fun saveAttachment(doc: ULong, index: UInt, path: String): String {
         val handle = handleOf(doc)
-        loadPdDoc(handle).use { pd ->
+        synchronized(handle.lock) {
+            val pd = getOrLoadPdDoc(handle)
             val entries = pd.documentCatalog.names?.embeddedFiles?.names?.entries?.toList().orEmpty()
             val entry = entries.getOrNull(index.toInt()) ?: throw MobileException.Failed("Attachment not found")
             val ef = entry.value.embeddedFile ?: throw MobileException.Failed("Attachment is empty")
@@ -677,14 +804,19 @@ class MobileSession {
     fun signerCertificate(doc: ULong, field: String): ByteArray? {
         val handle = handleOf(doc)
         val trusted = loadAllTrustAnchors()
-        val result = PdfSignatureEngine.inspectPdfSignatureBytes(handle.originalRawBytes, trusted, emptyList(), handle.password)
+        val result = PdfSignatureEngine.inspectPdfSignatureBytes(ensureRawBytes(handle), trusted, emptyList(), handle.password)
         val match = result.signatures.firstOrNull { it.fieldName == field }
             ?: result.signatures.firstOrNull()
         return match?.certDerBytes
     }
 
     fun releaseMemory() {
-        docs.values.forEach { it.pagePlainTexts.clear() }
+        docs.values.forEach {
+            synchronized(it.lock) {
+                it.pagePlainTexts.clear()
+                it.pageTextRuns.clear()
+            }
+        }
     }
 
     fun wordAt(doc: ULong, page: UInt, x: Float, y: Float, slop: Float): TextRange? = null
@@ -704,15 +836,16 @@ class MobileSession {
         val handle = handleOf(doc)
         val idx = page.toInt()
         handle.pagePlainTexts[idx]?.let { return it }
-        val text = runCatching {
-            loadPdDoc(handle).use { pd ->
-                if (idx !in 0 until pd.numberOfPages) return@use ""
+        val text = synchronized(handle.lock) {
+            runCatching {
+                val pd = getOrLoadPdDoc(handle)
+                if (idx !in 0 until pd.numberOfPages) return@runCatching ""
                 PDFTextStripper().apply {
                     startPage = idx + 1
                     endPage = idx + 1
                 }.getText(pd).orEmpty()
-            }
-        }.getOrDefault("")
+            }.getOrDefault("")
+        }
         handle.pagePlainTexts[idx] = text
         return text
     }
@@ -802,7 +935,7 @@ class MobileSession {
                 val trusted = loadAllTrustAnchors()
                 // Always verify against ORIGINAL raw bytes + open password (never a decrypted copy!)
                 val inspection = PdfSignatureEngine.inspectPdfSignatureBytes(
-                    pdfBytes = handle.originalRawBytes,
+                    pdfBytes = ensureRawBytes(handle),
                     trustedEntries = trusted,
                     systemAnchors = emptyList(),
                     password = handle.password,
@@ -925,7 +1058,7 @@ class MobileSession {
                 val normW = if (rectArr != null && pInfo != null && pInfo.width > 0f) ((rectArr.optDouble(2) - rectArr.optDouble(0)).toFloat() / pInfo.width) else 0.36f
                 val normH = if (rectArr != null && pInfo != null && pInfo.height > 0f) ((rectArr.optDouble(3) - rectArr.optDouble(1)).toFloat() / pInfo.height) else 0.11f
                 val signedBytes = PdfSignatureEngine.signPdfBytesIncrementally(
-                    pdfBytes = handle.originalRawBytes,
+                    pdfBytes = ensureRawBytes(handle),
                     cert = cert,
                     privateKey = key,
                     appearanceBitmap = null,
@@ -941,7 +1074,7 @@ class MobileSession {
                 )
                 handle.originalRawBytes = signedBytes
                 handle.file.writeBytes(signedBytes)
-                handle.renderFile = null
+                invalidateRenderAndDocCaches(handle)
                 handle.generation++
                 handle.dirty = false
                 if (ctx != null) {
@@ -968,7 +1101,7 @@ class MobileSession {
                 val docId = args.optLong("doc", 0L).toULong()
                 val handle = handleOf(docId)
                 val outPath = args.optString("path").ifBlank { handle.file.absolutePath }
-                File(outPath).writeBytes(handle.originalRawBytes)
+                File(outPath).writeBytes(ensureRawBytes(handle))
                 handle.dirty = false
                 JSONObject().put("path", outPath).toString()
             }
@@ -1024,7 +1157,13 @@ class MobileSession {
                 val outPath = args.optString("output").ifBlank { handle.file.absolutePath }
                 val userPw = args.optString("user_password").ifBlank { args.optString("password") }
                 val ownerPw = args.optString("owner_password").ifBlank { userPw }
-                loadPdDoc(handle).use { pd ->
+                val bytes = ensureRawBytes(handle)
+                val tempPd = if (!handle.password.isNullOrEmpty()) {
+                    PDDocument.load(ByteArrayInputStream(bytes), handle.password)
+                } else {
+                    PDDocument.load(ByteArrayInputStream(bytes))
+                }
+                tempPd.use { pd ->
                     val ap = com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission()
                     val spp = com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy(ownerPw, userPw, ap)
                     spp.encryptionKeyLength = 128
@@ -1038,7 +1177,13 @@ class MobileSession {
                 val docId = args.optLong("doc", 0L).toULong()
                 val handle = handleOf(docId)
                 val outPath = args.optString("output").ifBlank { handle.file.absolutePath }
-                loadPdDoc(handle).use { pd ->
+                val bytes = ensureRawBytes(handle)
+                val tempPd = if (!handle.password.isNullOrEmpty()) {
+                    PDDocument.load(ByteArrayInputStream(bytes), handle.password)
+                } else {
+                    PDDocument.load(ByteArrayInputStream(bytes))
+                }
+                tempPd.use { pd ->
                     pd.isAllSecurityToBeRemoved = true
                     pd.save(File(outPath))
                 }
@@ -1049,8 +1194,9 @@ class MobileSession {
                 val docId = args.optLong("doc", 0L).toULong()
                 val handle = handleOf(docId)
                 val outPath = args.optString("output").ifBlank { handle.file.absolutePath }
-                File(outPath).writeBytes(handle.originalRawBytes)
-                JSONObject().put("path", outPath).put("size", handle.originalRawBytes.size).toString()
+                val bytes = ensureRawBytes(handle)
+                File(outPath).writeBytes(bytes)
+                JSONObject().put("path", outPath).put("size", bytes.size).toString()
             }
 
             "page_extract" -> {
@@ -1058,7 +1204,8 @@ class MobileSession {
                 val handle = handleOf(docId)
                 val outPath = args.optString("output").ifBlank { args.optString("path") }
                 val pagesArr = args.optJSONArray("pages") ?: JSONArray()
-                loadPdDoc(handle).use { src ->
+                synchronized(handle.lock) {
+                    val src = getOrLoadPdDoc(handle)
                     PDDocument().use { dst ->
                         for (i in 0 until pagesArr.length()) {
                             val idx = pagesArr.optInt(i, 1) - 1
@@ -1091,12 +1238,124 @@ class MobileSession {
 
             "text_paragraphs" -> {
                 val docId = args.optLong("doc", 0L).toULong()
-                val page1 = args.optInt("page", 1).coerceAtLeast(1) - 1
+                val handle = handleOf(docId)
+                val pageIdx = args.optInt("page", 1).coerceAtLeast(1) - 1
+                val runs = synchronized(handle.lock) {
+                    handle.pageTextRuns.getOrPut(pageIdx) {
+                        val pd = getOrLoadPdDoc(handle)
+                        PdfTextRunExtractor.extractPageRuns(pd, pageIdx)
+                    }
+                }
                 val arr = JSONArray()
-                readingBlocks(docId, page1.toUInt()).forEach { b ->
-                    arr.put(JSONObject().put("text", b.text))
+                for (r in runs) {
+                    arr.put(
+                        JSONObject()
+                            .put("paragraph", r.number)
+                            .put("text", r.text)
+                            .put(
+                                "rect",
+                                JSONArray()
+                                    .put(r.box[0].toDouble())
+                                    .put(r.box[1].toDouble())
+                                    .put(r.box[2].toDouble())
+                                    .put(r.box[3].toDouble()),
+                            )
+                            .put("font", r.fontName)
+                            .put("size", r.fontSize.toDouble())
+                            .put("bold", r.bold)
+                            .put("italic", r.italic)
+                            .put("color", r.fillColorHex)
+                            .put("baselineX", r.baselineX.toDouble())
+                            .put("baselineY", r.baselineY.toDouble())
+                    )
                 }
                 JSONObject().put("paragraphs", arr).toString()
+            }
+
+            "text_edit" -> {
+                val docId = args.optLong("doc", 0L).toULong()
+                val handle = handleOf(docId)
+                val pageIdx = args.optInt("page", 1).coerceAtLeast(1) - 1
+                val paraNumber = args.optInt("paragraph", -1)
+                val runs = synchronized(handle.lock) {
+                    handle.pageTextRuns.getOrPut(pageIdx) {
+                        val pd = getOrLoadPdDoc(handle)
+                        PdfTextRunExtractor.extractPageRuns(pd, pageIdx)
+                    }
+                }
+                val targetRun = runs.firstOrNull { it.number == paraNumber }
+                    ?: throw MobileException.Failed("Text line not found on page")
+
+                val currentBytes = ensureRawBytes(handle)
+                val bgRgb = sampleBackgroundRgb(handle, pageIdx, targetRun)
+                val request = TextEditRequest(
+                    pageIndex = pageIdx,
+                    run = targetRun,
+                    newText = if (args.has("text")) args.optString("text") else null,
+                    fontFamilyOverride = args.optString("font").takeIf { it.isNotBlank() },
+                    fontSizeOverride = if (args.has("size")) args.optDouble("size").toFloat() else null,
+                    boldOverride = if (args.has("bold")) args.optBoolean("bold") else null,
+                    italicOverride = if (args.has("italic")) args.optBoolean("italic") else null,
+                    colorHexOverride = args.optString("color").takeIf { it.startsWith("#") },
+                    dxPoints = args.optDouble("dx", 0.0).toFloat(),
+                    dyPoints = args.optDouble("dy", 0.0).toFloat(),
+                    backgroundRgb = bgRgb,
+                )
+
+                val result = PdfInPlaceTextEditor.applyEdit(
+                    pdfBytes = currentBytes,
+                    password = handle.password,
+                    request = request,
+                )
+                synchronized(handle.lock) {
+                    handle.undoStack.addLast("Edit text" to currentBytes)
+                    while (handle.undoStack.size > 20) handle.undoStack.removeFirst()
+                    handle.redoStack.clear()
+                    handle.originalRawBytes = result.updatedBytes
+                    handle.file.writeBytes(result.updatedBytes)
+                    handle.dirty = true
+                    handle.generation++
+                    handle.lastEditNotice = result.notice
+                    invalidateRenderAndDocCaches(handle)
+                }
+                JSONObject()
+                    .put("ok", true)
+                    .put("usedFontFallback", result.usedFontFallback)
+                    .put("usedMaskFallback", result.usedMaskFallback)
+                    .put("notice", result.notice ?: JSONObject.NULL)
+                    .toString()
+            }
+
+            "edit_undo" -> {
+                val docId = args.optLong("doc", 0L).toULong()
+                val handle = handleOf(docId)
+                val restored = synchronized(handle.lock) {
+                    val prev = handle.undoStack.removeLastOrNull() ?: return@synchronized false
+                    handle.redoStack.addLast(prev.first to ensureRawBytes(handle))
+                    handle.originalRawBytes = prev.second
+                    handle.file.writeBytes(prev.second)
+                    handle.dirty = handle.undoStack.isNotEmpty()
+                    handle.generation++
+                    invalidateRenderAndDocCaches(handle)
+                    true
+                }
+                JSONObject().put("ok", restored).toString()
+            }
+
+            "edit_redo" -> {
+                val docId = args.optLong("doc", 0L).toULong()
+                val handle = handleOf(docId)
+                val restored = synchronized(handle.lock) {
+                    val next = handle.redoStack.removeLastOrNull() ?: return@synchronized false
+                    handle.undoStack.addLast(next.first to ensureRawBytes(handle))
+                    handle.originalRawBytes = next.second
+                    handle.file.writeBytes(next.second)
+                    handle.dirty = true
+                    handle.generation++
+                    invalidateRenderAndDocCaches(handle)
+                    true
+                }
+                JSONObject().put("ok", restored).toString()
             }
 
             "form_actions", "page_images" -> JSONObject().put("items", JSONArray()).toString()
@@ -1106,5 +1365,21 @@ class MobileSession {
 
             else -> JSONObject().put("ok", true).toString()
         }
+    }
+
+    private fun sampleBackgroundRgb(handle: OpenDocHandle, pageIdx: Int, run: EditableTextRun): FloatArray {
+        return runCatching {
+            val x = (run.box[0] - 4f).coerceAtLeast(0f).toInt().toUInt()
+            val y = (run.box[1] - 4f).coerceAtLeast(0f).toInt().toUInt()
+            val tile = renderPage(handle.id, pageIdx.toUInt(), 1f, TileRect(x, y, 2u, 2u))
+            val px = tile.rgba
+            if (px.size >= 4) {
+                floatArrayOf(
+                    (px[0].toInt() and 0xFF) / 255f,
+                    (px[1].toInt() and 0xFF) / 255f,
+                    (px[2].toInt() and 0xFF) / 255f,
+                )
+            } else floatArrayOf(1f, 1f, 1f)
+        }.getOrDefault(floatArrayOf(1f, 1f, 1f))
     }
 }

@@ -475,24 +475,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 val alreadyMatches = rawExt == targetAudioFormat.ext ||
                     (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
                 val finalAudio = if (!alreadyMatches) {
+                    onProgress(TransferProgress(0.81f, "Converting to ${targetAudioFormat.ext.uppercase()}", null))
                     val out = File(req.workDir, "yt_accel_final_${req.taskId}.${targetAudioFormat.ext}")
-                    FfmpegKitEngine.convertOrExtractAudio(
-                        taskId = req.taskId,
-                        inputFile = rawAudio,
-                        outputFile = out,
-                        targetFormat = targetAudioFormat,
-                        mp3Bitrate = req.mp3Bitrate,
-                        title = if (req.embedMetadata) streams.title else null,
-                        artist = if (req.embedMetadata) streams.artist else null,
-                        expectedDurationMs = streams.durationSec * 1000L
-                    ) { frac ->
-                        onProgress(TransferProgress(0.80f + frac * 0.17f, "FFmpeg", null))
-                    }.getOrThrow()
+                    kotlinx.coroutines.withTimeout(65_000L) {
+                        FfmpegKitEngine.convertOrExtractAudio(
+                            taskId = req.taskId,
+                            inputFile = rawAudio,
+                            outputFile = out,
+                            targetFormat = targetAudioFormat,
+                            mp3Bitrate = req.mp3Bitrate,
+                            title = if (req.embedMetadata) streams.title else null,
+                            artist = if (req.embedMetadata) streams.artist else null,
+                            expectedDurationMs = streams.durationSec * 1000L
+                        ) { frac ->
+                            onProgress(TransferProgress(0.81f + frac * 0.16f, "Converting", null))
+                        }
+                    }.getOrElse { err ->
+                        throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
+                    }
                 } else {
                     rawAudio
                 }
+                onProgress(TransferProgress(0.98f, "Finalizing", null))
                 val thumbFile = if (req.saveThumbnail && !streams.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, streams.thumbnailUrl)
+                    kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        downloadThumbnailToWorkDir(req.workDir, req.taskId, streams.thumbnailUrl)
+                    }
                 } else null
 
                 return@runCatching HybridDownloadOutput(
@@ -683,24 +691,32 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 val alreadyMatches = rawExt == targetAudioFormat.ext ||
                     (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
                 val finalAudio = if (!alreadyMatches) {
+                    onProgress(TransferProgress(0.81f, "Converting to ${targetAudioFormat.ext.uppercase()}", null))
                     val out = File(req.workDir, "np_final_${req.taskId}.${targetAudioFormat.ext}")
-                    FfmpegKitEngine.convertOrExtractAudio(
-                        taskId = req.taskId,
-                        inputFile = rawAudio,
-                        outputFile = out,
-                        targetFormat = targetAudioFormat,
-                        mp3Bitrate = req.mp3Bitrate,
-                        title = if (req.embedMetadata) extracted.title else null,
-                        artist = if (req.embedMetadata) extracted.uploader else null,
-                        expectedDurationMs = extracted.durationSec * 1000L
-                    ) { frac ->
-                        onProgress(TransferProgress(0.80f + frac * 0.17f, "FFmpeg", null))
-                    }.getOrThrow()
+                    kotlinx.coroutines.withTimeout(65_000L) {
+                        FfmpegKitEngine.convertOrExtractAudio(
+                            taskId = req.taskId,
+                            inputFile = rawAudio,
+                            outputFile = out,
+                            targetFormat = targetAudioFormat,
+                            mp3Bitrate = req.mp3Bitrate,
+                            title = if (req.embedMetadata) extracted.title else null,
+                            artist = if (req.embedMetadata) extracted.uploader else null,
+                            expectedDurationMs = extracted.durationSec * 1000L
+                        ) { frac ->
+                            onProgress(TransferProgress(0.81f + frac * 0.16f, "Converting", null))
+                        }
+                    }.getOrElse { err ->
+                        throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
+                    }
                 } else {
                     rawAudio
                 }
+                onProgress(TransferProgress(0.98f, "Finalizing", null))
                 val thumbFile = if (req.saveThumbnail && !extracted.thumbnailUrl.isNullOrBlank()) {
-                    downloadThumbnailToWorkDir(req.workDir, req.taskId, extracted.thumbnailUrl)
+                    kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        downloadThumbnailToWorkDir(req.workDir, req.taskId, extracted.thumbnailUrl)
+                    }
                 } else null
 
                 return@runCatching HybridDownloadOutput(

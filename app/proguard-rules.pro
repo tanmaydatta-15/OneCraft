@@ -22,14 +22,15 @@
 -keep class com.yausername.** { *; }
 -dontwarn com.yausername.**
 
-# PDFBox-Android
--keep class com.tom_roush.pdfbox.** { *; }
--keep class com.tom_roush.fontbox.** { *; }
+# PDFBox-Android (scoped rules — allow R8 to shrink unused PDFBox/FontBox classes in release builds)
+-keep class com.tom_roush.pdfbox.android.PDFBoxResourceLoader { *; }
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }
+-keep class com.tom_roush.pdfbox.pdmodel.interactive.digitalsignature.** { *; }
+-keep class com.tom_roush.fontbox.ttf.** { *; }
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn com.tom_roush.fontbox.**
 
-# Bundled ML Kit Text Recognition (Latin + Devanagari) & Document Scanner
-# (AARs provide consumer ProGuard rules; suppress optional dynamic-module warnings)
+# Unbundled Play Services ML Kit Text Recognition & Document Scanner (AARs supply consumer rules)
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.mlkit.**
 
@@ -57,6 +58,8 @@
 # WorkManager workers
 -keep class com.tanmaydatta.onecraft.downloader.MediaDownloadWorker { *; }
 -keep class com.tanmaydatta.onecraft.downloader.YtDlpAutoUpdateWorker { *; }
+-keep class com.tanmaydatta.onecraft.updater.AutoComponentUpdaterWorker { *; }
+-keep class com.tanmaydatta.onecraft.updater.SilentAppUpdateWorker { *; }
 
 # Coil / OkHttp / Okio / BouncyCastle optional runtime warnings
 -dontwarn coil.**
@@ -67,17 +70,16 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 
-# PdfCraft / UniFFI Rust bridge & BouncyCastle CMS/X.509 Signature Engine
+# PdfCraft / UniFFI Rust bridge & BouncyCastle CMS/X.509 Signature Engine (scoped to required classes)
 -keep class uniffi.** { *; }
 -keep class com.sun.jna.** { *; }
 -dontwarn com.sun.jna.**
 -keep class com.tanmaydatta.onecraft.docs.PdfSignatureEngine { *; }
 -keep class com.tanmaydatta.onecraft.docs.ReadAloudService { *; }
 -keep class com.tanmaydatta.onecraft.pdfcraft.core.** { *; }
--keep class org.bouncycastle.cms.** { *; }
--keep class org.bouncycastle.cert.** { *; }
--keep class org.bouncycastle.asn1.** { *; }
--keep class org.bouncycastle.operator.** { *; }
--keep class org.bouncycastle.jce.provider.** { *; }
--keep class com.google.mlkit.vision.text.** { *; }
--keep class com.google.mlkit.vision.documentscanner.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-keep class org.bouncycastle.cms.CMSSignedData { *; }
+-keep class org.bouncycastle.cms.SignerInformation { *; }
+-keep class org.bouncycastle.cms.jcajce.** { *; }
+-keep class org.bouncycastle.cert.X509CertificateHolder { *; }
+-keep class org.bouncycastle.operator.jcajce.** { *; }

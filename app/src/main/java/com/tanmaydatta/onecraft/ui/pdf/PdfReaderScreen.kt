@@ -60,6 +60,25 @@ fun PdfReaderScreen(
         }
     }
 
+    val launchDocumentScanner = rememberMlKitDocumentScannerLauncher(
+        onPdfSavedAndOpen = { savedUri, displayName ->
+            onDocumentSaved(savedUri, displayName)
+            vm.open(savedUri)
+        },
+        onMessage = { msg ->
+            vm.tell(msg)
+        },
+    )
+
+    androidx.compose.runtime.DisposableEffect(vm, launchDocumentScanner) {
+        vm.externalScanLauncher = launchDocumentScanner
+        onDispose {
+            if (vm.externalScanLauncher === launchDocumentScanner) {
+                vm.externalScanLauncher = null
+            }
+        }
+    }
+
     LaunchedEffect(initialUri) {
         if (initialUri != null) {
             vm.open(initialUri)

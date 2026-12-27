@@ -809,15 +809,24 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             autoImportToLibrary = true,
             onCompletedWithUri = { title, outputUri ->
                 viewModelScope.launch {
+                    var taggingSkipped = false
                     if (!outputUri.isNullOrBlank()) {
-                        com.tanmaydatta.onecraft.downloader.SpotifyTrackResolver.autoTagDownloadedTrack(
+                        val tagOutcome = com.tanmaydatta.onecraft.downloader.SpotifyTrackResolver.autoTagDownloadedTrack(
                             context = getApplication(),
                             item = item,
                             outputUriString = outputUri,
                         )
+                        if (tagOutcome is com.tanmaydatta.onecraft.downloader.TaggingOutcome.Skipped) {
+                            taggingSkipped = true
+                            android.util.Log.w("SpotifyDownloader", "Auto-tag skipped: ${tagOutcome.reason}")
+                        }
                         rescanMediaStore()
                     }
-                    showStatus("Saved MP3: $title")
+                    if (taggingSkipped) {
+                        showStatus("Saved MP3 (tagging skipped): $title")
+                    } else {
+                        showStatus("Saved MP3: $title")
+                    }
                 }
             },
             onError = { msg ->

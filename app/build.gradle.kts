@@ -101,6 +101,10 @@ android {
         "META-INF/DEPENDENCIES",
         "META-INF/NOTICE*",
         "META-INF/LICENSE*",
+        "META-INF/*.txt",
+        "META-INF/*.md",
+        "META-INF/INDEX.LIST",
+        "META-INF/io.netty.versions.properties",
         "DebugProbesKt.bin",
         "org/bouncycastle/pqc/**"
       )

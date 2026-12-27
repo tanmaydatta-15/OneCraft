@@ -118,8 +118,37 @@ private enum class FormatPanel { None, Size, Font, Color, Align, List }
  */
 @Composable
 fun EditToolbar(vm: AppViewModel, doc: OpenDocument) {
+    val c = pdfColors
+    val hasValidSignature = doc.signatures.any { it.signed && it.status == "valid" }
     val para = vm.editSelection
-    if (para != null) EditFormatBar(vm, doc, para) else EditToolsBar(vm, doc)
+    Column(Modifier.fillMaxWidth().background(c.surface)) {
+        if (hasValidSignature) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(c.surfaceRaised)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "Signed PDF — editing changes its signature",
+                    color = c.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.TextButton(
+                    onClick = { vm.editUnsignedCopy(doc) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                ) {
+                    Text("Edit a Copy", color = c.toolAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        if (para != null) EditFormatBar(vm, doc, para) else EditToolsBar(vm, doc)
+    }
 }
 
 @Composable
@@ -172,56 +201,88 @@ private fun EditBarItem(icon: ImageVector, label: String, selected: Boolean, wid
 private fun EditFormatBar(vm: AppViewModel, doc: OpenDocument, para: Paragraph) {
     val c = pdfColors
     var panel by remember(para.page, para.number) { mutableStateOf(FormatPanel.None) }
+    var styleUnlocked by remember(para.page, para.number) { mutableStateOf(false) }
     fun toggle(p: FormatPanel) {
         panel = if (panel == p) FormatPanel.None else p
     }
     Column(Modifier.fillMaxWidth().background(c.surface)) {
-        when (panel) {
-            FormatPanel.Size -> SizePanel(para) { vm.styleParagraph(doc, para, mapOf("size" to it.toDouble())) }
-            FormatPanel.Font -> FontPanel(vm.editFont[para.page to para.number]) { f ->
-                vm.editFont[para.page to para.number] = f
-                vm.styleParagraph(doc, para, mapOf("font" to f, "bold" to para.bold, "italic" to para.italic))
-            }
-            FormatPanel.Color -> ColorPanel(para.color) { vm.styleParagraph(doc, para, mapOf("color" to it)) }
-            FormatPanel.Align -> AlignPanel(vm.editAlign[para.page to para.number] ?: "left") { a ->
-                vm.editAlign[para.page to para.number] = a
-                vm.styleParagraph(doc, para, mapOf("align" to a))
-            }
-            FormatPanel.List -> ListPanel(ListStyle.of(vm.editDraft?.takeIf { vm.editing != null } ?: para.text)) { vm.listParagraph(doc, para, it) }
-            FormatPanel.None -> Unit
-        }
+        // Detected original font & size bar (locked by default with optional override toggle)
         Row(
-            Modifier.fillMaxWidth().height(BottomBarHeight).barTopLine(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            Modifier
+                .fillMaxWidth()
+                .barTopLine()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val underline = vm.editUnderline[para.page to para.number] == true
-            // the reference draws these as serif T's: heavy, slanted, underlined, and a small t beside a big one
-            LetterButton("T", stringResource(R.string.edit_bold), para.bold, weight = FontWeight.Black) { vm.styleParagraph(doc, para, mapOf("bold" to !para.bold)) }
-            LetterButton("T", stringResource(R.string.edit_italic), para.italic, italic = true) { vm.styleParagraph(doc, para, mapOf("italic" to !para.italic)) }
-            LetterButton("T", stringResource(R.string.edit_underline), underline, underline = true) {
-                vm.editUnderline[para.page to para.number] = !underline
-                vm.styleParagraph(doc, para, mapOf("underline" to !underline))
-            }
-            LetterButton("tT", stringResource(R.string.edit_text_size), panel == FormatPanel.Size, small = true) { toggle(FormatPanel.Size) }
-            val fontLabel = stringResource(R.string.edit_font)
-            Box(
-                Modifier.size(44.dp).clickable(role = Role.Button) { toggle(FormatPanel.Font) }.semantics { contentDescription = fontLabel },
-                contentAlignment = Alignment.Center,
-            ) { Text("Ag", color = if (panel == FormatPanel.Font) c.toolAccent else c.icon, fontSize = 20.sp, fontFamily = FontFamily.Serif) }
-            val colourLabel = stringResource(R.string.edit_colour)
-            Box(
-                Modifier.size(44.dp).clickable(role = Role.Button) { toggle(FormatPanel.Color) }.semantics { contentDescription = colourLabel },
-                contentAlignment = Alignment.Center,
+            Text(
+                text = "${para.font.ifBlank { "Default" }} • ${para.size.roundToInt()} pt" + if (styleUnlocked) " (Unlocked)" else " (Matched)",
+                color = c.textSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.TextButton(
+                onClick = {
+                    styleUnlocked = !styleUnlocked
+                    if (!styleUnlocked) panel = FormatPanel.None
+                },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Box(
-                    Modifier.size(24.dp).background(parseHex(para.color ?: "#000000"), CircleShape)
-                        .then(if (panel == FormatPanel.Color) Modifier.drawBehind { drawCircle(c.toolAccent, size.minDimension / 2 + 3.dp.toPx(), style = Stroke(2.dp.toPx())) } else Modifier),
+                Text(
+                    text = if (styleUnlocked) "Lock style" else "Override",
+                    color = c.toolAccent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
-            FormatButton(alignIcon(vm.editAlign[para.page to para.number] ?: "left"), stringResource(R.string.edit_align_text), true, tintSelected = panel == FormatPanel.Align || true) { toggle(FormatPanel.Align) }
-            // bulleted and numbered lists, as the reference's phone toolbar offers
-            FormatButton(LucideIcons.List, stringResource(R.string.edit_list), true, tintSelected = true) { toggle(FormatPanel.List) }
+        }
+        if (styleUnlocked) {
+            when (panel) {
+                FormatPanel.Size -> SizePanel(para) { vm.styleParagraph(doc, para, mapOf("size" to it.toDouble())) }
+                FormatPanel.Font -> FontPanel(vm.editFont[para.page to para.number]) { f ->
+                    vm.editFont[para.page to para.number] = f
+                    vm.styleParagraph(doc, para, mapOf("font" to f, "bold" to para.bold, "italic" to para.italic))
+                }
+                FormatPanel.Color -> ColorPanel(para.color) { vm.styleParagraph(doc, para, mapOf("color" to it)) }
+                FormatPanel.Align -> AlignPanel(vm.editAlign[para.page to para.number] ?: "left") { a ->
+                    vm.editAlign[para.page to para.number] = a
+                    vm.styleParagraph(doc, para, mapOf("align" to a))
+                }
+                FormatPanel.List -> ListPanel(ListStyle.of(vm.editDraft?.takeIf { vm.editing != null } ?: para.text)) { vm.listParagraph(doc, para, it) }
+                FormatPanel.None -> Unit
+            }
+            Row(
+                Modifier.fillMaxWidth().height(BottomBarHeight).barTopLine(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val underline = vm.editUnderline[para.page to para.number] == true
+                LetterButton("T", stringResource(R.string.edit_bold), para.bold, weight = FontWeight.Black) { vm.styleParagraph(doc, para, mapOf("bold" to !para.bold)) }
+                LetterButton("T", stringResource(R.string.edit_italic), para.italic, italic = true) { vm.styleParagraph(doc, para, mapOf("italic" to !para.italic)) }
+                LetterButton("T", stringResource(R.string.edit_underline), underline, underline = true) {
+                    vm.editUnderline[para.page to para.number] = !underline
+                    vm.styleParagraph(doc, para, mapOf("underline" to !underline))
+                }
+                LetterButton("tT", stringResource(R.string.edit_text_size), panel == FormatPanel.Size, small = true) { toggle(FormatPanel.Size) }
+                val fontLabel = stringResource(R.string.edit_font)
+                Box(
+                    Modifier.size(48.dp).clickable(role = Role.Button) { toggle(FormatPanel.Font) }.semantics { contentDescription = fontLabel },
+                    contentAlignment = Alignment.Center,
+                ) { Text("Ag", color = if (panel == FormatPanel.Font) c.toolAccent else c.icon, fontSize = 20.sp, fontFamily = FontFamily.Serif) }
+                val colourLabel = stringResource(R.string.edit_colour)
+                Box(
+                    Modifier.size(48.dp).clickable(role = Role.Button) { toggle(FormatPanel.Color) }.semantics { contentDescription = colourLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(24.dp).background(parseHex(para.color ?: "#000000"), CircleShape)
+                            .then(if (panel == FormatPanel.Color) Modifier.drawBehind { drawCircle(c.toolAccent, size.minDimension / 2 + 3.dp.toPx(), style = Stroke(2.dp.toPx())) } else Modifier),
+                    )
+                }
+                FormatButton(alignIcon(vm.editAlign[para.page to para.number] ?: "left"), stringResource(R.string.edit_align_text), true, tintSelected = true) { toggle(FormatPanel.Align) }
+                FormatButton(LucideIcons.List, stringResource(R.string.edit_list), true, tintSelected = true) { toggle(FormatPanel.List) }
+            }
         }
     }
 }

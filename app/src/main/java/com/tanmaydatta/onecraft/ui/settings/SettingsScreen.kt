@@ -1883,8 +1883,8 @@ private fun settingsSections(
                 Entry("Show the welcome again", "welcome onboarding first run start intro setup") {
                     NavRow("Show the welcome again", { com.tanmaydatta.onecraft.data.Welcome.showAgain() }, summary = "Choose your look and start fresh, as on first launch", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.WavingHand))
                 },
-                Entry("Check for updates", "new version release download github delta patch updates") {
-                    NavRow("Check for updates", onOpenAutoUpdate, summary = com.tanmaydatta.onecraft.i18n.Tr.f("Current version: {0} · Fast delta updates", BuildConfig.VERSION_NAME), icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Update), dot = pendingUpdate != null)
+                Entry("Automatic updates", "silent background delta patch updates") {
+                    NavRow("Automatic updates", { }, summary = com.tanmaydatta.onecraft.i18n.Tr.f("Version {0} · Updates download silently in the background", BuildConfig.VERSION_NAME), icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Update), dot = pendingUpdate != null)
                 },
                 Entry("About OneCraft", "about version tanmay datta rust core licences github") {
                     NavRow("About OneCraft", onOpenAbout, summary = "Tanmay Datta, Rust core status, licences & crash log", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Info))

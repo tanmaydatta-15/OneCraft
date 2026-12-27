@@ -131,9 +131,9 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "updates", "Updates", "GitHub releases, delta patches & what's new", AppIcons.Update,
+        "updates", "Updates", "Silent background delta updates & what's new", AppIcons.Update,
         listOf(
-            "Updates" to listOf("Check for updates", "What's new"),
+            "Updates" to listOf("Automatic updates", "What's new"),
         ),
     ),
     SettingsCategory(
