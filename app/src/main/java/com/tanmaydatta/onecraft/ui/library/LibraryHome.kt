@@ -1646,47 +1646,45 @@ private fun LikedHero(
     band: com.tanmaydatta.onecraft.ui.components.RubberBandOverscroll? = null,
     listState: androidx.compose.foundation.lazy.LazyListState? = null,
 ) {
-    // The newest song's art when Settings ask for it and there is one;
-    // otherwise Liked Music's own heart cover, as on YouTube Music.
-    val fromLatest = AppSettings.ui.collectAsState().value.likedCoverFromLatest
     val latestUrl = latest?.thumbnailUrl?.takeIf { it.isNotBlank() }
     com.tanmaydatta.onecraft.ui.browse.ListHero(
         cover = { m ->
-            if (fromLatest && latestUrl != null) Artwork(latestUrl.artworkAt(com.tanmaydatta.onecraft.data.model.PLAYER_ART_PX), m, shape = androidx.compose.ui.graphics.RectangleShape)
-            else com.tanmaydatta.onecraft.ui.components.LikedPlaylistCover(m, androidx.compose.ui.graphics.RectangleShape)
+            if (latestUrl != null) Artwork(latestUrl.artworkAt(com.tanmaydatta.onecraft.data.model.PLAYER_ART_PX), m, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+            else com.tanmaydatta.onecraft.ui.components.LikedPlaylistCover(m, androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
         },
-        footPadding = 18.dp,
+        footPadding = 16.dp,
         band = band,
         listState = listState,
     ) {
-        run {
+        Text(
+            "Liked Music",
+            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+        if (count > 0) {
+            val countText = if (count == 1) "1 song" else com.tanmaydatta.onecraft.i18n.Tr.f("{0} songs", count)
+            Spacer(Modifier.height(6.dp))
             Text(
-                "Liked Music",
-                style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
+                "$countText • ${formatTotalDuration(totalSeconds)}",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            if (count > 0) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    com.tanmaydatta.onecraft.i18n.Tr.f("{0} songs", count) + "  \u2022  " + formatTotalDuration(totalSeconds),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(18.dp))
-                com.tanmaydatta.onecraft.ui.browse.ListPlayRow(
-                    enabled = true,
-                    saved = false,
-                    onPlay = onPlay,
-                    onShuffle = onShuffle,
-                    onSmartShuffle = onSmartShuffle,
-                    showPause = showPause,
-                    onToggle = onToggle,
-                    busy = busy,
-                    onSave = null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            Spacer(Modifier.height(18.dp))
+            com.tanmaydatta.onecraft.ui.browse.ListPlayRow(
+                enabled = true,
+                saved = false,
+                onPlay = onPlay,
+                onShuffle = onShuffle,
+                onSmartShuffle = onSmartShuffle,
+                showPause = showPause,
+                onToggle = onToggle,
+                busy = busy,
+                onSave = null,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -1721,27 +1719,49 @@ private fun PlaylistHero(
     band: com.tanmaydatta.onecraft.ui.components.RubberBandOverscroll? = null,
     listState: androidx.compose.foundation.lazy.LazyListState? = null,
 ) {
+    val heroCoverUrl = coverUrl?.takeIf { it.isNotBlank() } ?: songs.firstOrNull { !it.thumbnailUrl.isNullOrBlank() }?.thumbnailUrl
     com.tanmaydatta.onecraft.ui.browse.ListHero(
         cover = { m ->
-            if (coverUrl != null) Artwork(coverUrl.artworkAt(com.tanmaydatta.onecraft.data.model.PLAYER_ART_PX), m, shape = androidx.compose.ui.graphics.RectangleShape)
-            else com.tanmaydatta.onecraft.ui.components.PlaylistCover(name, songs.map { it.thumbnailUrl }, m, androidx.compose.ui.graphics.RectangleShape, named = false)
+            if (heroCoverUrl != null) Artwork(heroCoverUrl.artworkAt(com.tanmaydatta.onecraft.data.model.PLAYER_ART_PX), m, shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp))
+            else com.tanmaydatta.onecraft.ui.components.PlaylistCover(name, songs.map { it.thumbnailUrl }, m, androidx.compose.foundation.shape.RoundedCornerShape(24.dp), named = false)
         },
         band = band,
         listState = listState,
     ) {
-        run {
-            Text(name, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, textAlign = com.tanmaydatta.onecraft.ui.browse.LocalHeroTextAlign.current, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (source.isNotBlank()) Text(source, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = com.tanmaydatta.onecraft.ui.browse.LocalHeroTextAlign.current, modifier = Modifier.padding(top = 4.dp))
-            Text(meta, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = com.tanmaydatta.onecraft.ui.browse.LocalHeroTextAlign.current, modifier = Modifier.padding(top = 6.dp))
-            Spacer(Modifier.height(20.dp))
-            buttons()
-            tools(Modifier.fillMaxWidth().padding(top = 12.dp))
-            if (status != null) {
-                Spacer(Modifier.height(10.dp))
-                status()
-            }
-            Spacer(Modifier.height(16.dp))
+        Text(
+            name,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (source.isNotBlank()) {
+            Text(
+                source,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
+        Text(
+            meta,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+        buttons()
+        tools(Modifier.fillMaxWidth().padding(top = 12.dp))
+        if (status != null) {
+            Spacer(Modifier.height(10.dp))
+            status()
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 

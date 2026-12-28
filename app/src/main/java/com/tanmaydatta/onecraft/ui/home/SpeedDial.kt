@@ -236,7 +236,17 @@ private fun androidx.compose.foundation.layout.BoxScope.SpeedDialTileFace(item: 
     } else {
         Artwork(item.thumbnailUrl.artworkAt(CARD_ART_PX), Modifier.fillMaxSize(), RectangleShape)
     }
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))))
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    0.28f to Color.Transparent,
+                    0.68f to Color.Black.copy(alpha = 0.56f),
+                    1f to Color.Black.copy(alpha = 0.90f),
+                )
+            )
+    )
     Row(
         Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 10.dp, end = 6.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

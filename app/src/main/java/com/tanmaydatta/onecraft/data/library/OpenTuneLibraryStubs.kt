@@ -76,7 +76,7 @@ object LibraryStore {
     private val _likedIds = MutableStateFlow<Set<String>>(emptySet())
     val likedIds: StateFlow<Set<String>> = _likedIds.asStateFlow()
 
-    private val _ready = MutableStateFlow(true)
+    private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
     private val _liked = MutableStateFlow<List<Song>>(emptyList())
@@ -103,6 +103,7 @@ object LibraryStore {
         _liked.value = likedSongs
         _likedIds.value = likedSongs.mapTo(HashSet()) { it.videoId }
         _playlists.value = localPlaylists
+        _ready.value = true
     }
 
     fun smartPlaylist(id: String): SmartPlaylist? = SmartPlaylists.get(id)

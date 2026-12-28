@@ -152,17 +152,63 @@ object SpotifyTrackResolver {
         try {
             val result = withTimeout(RESOLVE_TIMEOUT_MS) {
                 val extractedUrl = extractUrl(trimmed)
-                if (extractedUrl != null && isSpotifyLink(extractedUrl)) {
-                    val normalized = normalizeSpotifyUrl(extractedUrl)
-                    val (type, id) = parseSpotifyTypeAndId(normalized)
-                    when (type) {
-                        "track" -> resolveTrackUrl(normalized, id)
-                        "album" -> resolveCollectionUrl(normalized, "album", id, SpotifyResultKind.ALBUM)
-                        "playlist" -> resolveCollectionUrl(normalized, "playlist", id, SpotifyResultKind.PLAYLIST)
-                        else -> resolveTrackUrl(normalized, id)
+                if (extractedUrl != null) {
+                    val classified = UniversalLinkRouter.classify(extractedUrl)
+                    when (classified.kind) {
+                        LinkRouteKind.SPOTIFY -> {
+                            val normalized = normalizeSpotifyUrl(classified.normalizedUrl.ifBlank { extractedUrl })
+                            val (type, id) = parseSpotifyTypeAndId(normalized)
+                            when (type) {
+                                "track" -> resolveTrackUrl(normalized, id)
+                                "album" -> resolveCollectionUrl(normalized, "album", id, SpotifyResultKind.ALBUM)
+                                "playlist" -> resolveCollectionUrl(normalized, "playlist", id, SpotifyResultKind.PLAYLIST)
+                                else -> resolveTrackUrl(normalized, id)
+                            }
+                        }
+                        LinkRouteKind.YOUTUBE_MEDIA -> resolveDirectYtDlpLink(context, classified.normalizedUrl.ifBlank { extractedUrl })
+                        LinkRouteKind.APPLE_MUSIC -> {
+                            val slug = classified.normalizedUrl
+                                .substringAfter("/album/", "")
+                                .substringBefore('/')
+                                .replace('-', ' ')
+                                .ifBlank { classified.normalizedUrl.substringAfterLast('/').substringBefore('?') }
+                            resolveTextSearch(context, slug)
+                        }
+                        LinkRouteKind.DIRECT_FILE -> {
+                            val url = classified.normalizedUrl.ifBlank { extractedUrl }
+                            val title = url.substringBefore('?').substringAfterLast('/').substringBeforeLast('.').ifBlank { "Direct media" }
+                            SpotifyResolutionResult(
+                                kind = SpotifyResultKind.TRACK,
+                                headerTitle = title,
+                                headerSubtitle = classified.host ?: "Direct download",
+                                coverUrl = null,
+                                items = listOf(
+                                    SpotifyDownloadItem(
+                                        id = "direct_${url.hashCode()}",
+                                        title = title,
+                                        artist = classified.host ?: "Direct link",
+                                        youtubeUrl = url,
+                                    )
+                                ),
+                            )
+                        }
+                        LinkRouteKind.SOCIAL_MEDIA -> {
+                            val host = classified.host ?: "this site"
+                            throw IllegalStateException(
+                                "$host links require login or an external runtime that isn't bundled in OneCraft. Paste a YouTube, YouTube Music, Spotify, SoundCloud, or direct media URL instead."
+                            )
+                        }
+                        LinkRouteKind.UNSUPPORTED -> {
+                            if (isDirectMediaPageUrl(extractedUrl)) {
+                                resolveDirectYtDlpLink(context, classified.normalizedUrl.ifBlank { extractedUrl })
+                            } else {
+                                throw IllegalStateException(
+                                    classified.reason
+                                        ?: "Unsupported link (${classified.host ?: "unknown"}). Paste a YouTube, Spotify, or direct audio/video URL, or search by song name."
+                                )
+                            }
+                        }
                     }
-                } else if (extractedUrl != null && isDirectMediaPageUrl(extractedUrl)) {
-                    resolveDirectYtDlpLink(context, extractedUrl)
                 } else {
                     resolveTextSearch(context, trimmed)
                 }
@@ -171,8 +217,7 @@ object SpotifyTrackResolver {
         } catch (_: TimeoutCancellationException) {
             Result.failure(IllegalStateException(RESOLVE_ERROR_FALLBACK))
         } catch (t: Throwable) {
-            val msg = if (extractUrl(trimmed) != null) RESOLVE_ERROR_FALLBACK
-            else t.message?.takeIf { it.isNotBlank() } ?: RESOLVE_ERROR_FALLBACK
+            val msg = t.message?.takeIf { it.isNotBlank() } ?: RESOLVE_ERROR_FALLBACK
             Result.failure(IllegalStateException(msg, t))
         }
     }

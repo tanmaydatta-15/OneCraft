@@ -341,40 +341,21 @@ fun OneCraftApp(
             selectedIcon = OneCraftTab.DOWNLOADER.selectedIcon,
             testTag = OneCraftTab.DOWNLOADER.testTag,
         ),
-        ChromeTab(
-            label = stringResource(R.string.nav_dock_folder),
-            icon = Icons.Outlined.Folder,
-            selectedIcon = Icons.Rounded.FolderOpen,
-            testTag = "nav_tab_dock_folder",
-        ),
     )
-    val selectedDockIndex = when {
-        showDockFolderSheet || currentTab == OneCraftTab.TOOLS -> 4
-        currentTab == OneCraftTab.HOME -> 0
-        currentTab == OneCraftTab.LIBRARY -> 1
-        currentTab == OneCraftTab.PDF -> 2
-        currentTab == OneCraftTab.DOWNLOADER -> 3
+    val selectedDockIndex = when (currentTab) {
+        OneCraftTab.HOME -> 0
+        OneCraftTab.LIBRARY -> 1
+        OneCraftTab.PDF -> 2
+        OneCraftTab.DOWNLOADER -> 3
         else -> -1
     }
     val onSelectDockIndex: (Int) -> Unit = { idx ->
+        showDockFolderSheet = false
         when (idx) {
-            0 -> {
-                showDockFolderSheet = false
-                currentTab = OneCraftTab.HOME
-            }
-            1 -> {
-                showDockFolderSheet = false
-                currentTab = OneCraftTab.LIBRARY
-            }
-            2 -> {
-                showDockFolderSheet = false
-                currentTab = OneCraftTab.PDF
-            }
-            3 -> {
-                showDockFolderSheet = false
-                currentTab = OneCraftTab.DOWNLOADER
-            }
-            4 -> showDockFolderSheet = !showDockFolderSheet
+            0 -> currentTab = OneCraftTab.HOME
+            1 -> currentTab = OneCraftTab.LIBRARY
+            2 -> currentTab = OneCraftTab.PDF
+            3 -> currentTab = OneCraftTab.DOWNLOADER
             else -> currentTab = OneCraftTab.HOME
         }
     }

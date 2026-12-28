@@ -91,22 +91,28 @@ internal fun VideoCard(item: ShelfItem, onClick: () -> Unit, modifier: Modifier 
 @Composable
 private fun VideoFace(item: ShelfItem, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val isLocalVideo = remember(item.thumbnailUrl) {
-        val u = item.thumbnailUrl.orEmpty()
+    val effectiveUri = remember(item.thumbnailUrl, item.song?.playbackSourceId) {
+        item.thumbnailUrl?.takeIf { it.isNotBlank() }
+            ?: item.song?.playbackSourceId?.takeIf {
+                it.startsWith("content://") || it.startsWith("file://") || it.startsWith("/")
+            }
+    }
+    val isLocalVideo = remember(effectiveUri) {
+        val u = effectiveUri.orEmpty()
         u.startsWith("content://") || u.startsWith("file://") || u.startsWith("/")
     }
-    val frames = remember(item.videoId, item.thumbnailUrl, isLocalVideo) {
-        if (isLocalVideo) emptyList() else videoFrames(item.videoId, item.thumbnailUrl)
+    val frames = remember(item.videoId, effectiveUri, isLocalVideo) {
+        if (isLocalVideo) emptyList() else videoFrames(item.videoId, effectiveUri)
     }
     val localThumb by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(
         initialValue = null,
-        key1 = if (isLocalVideo) item.thumbnailUrl else null,
+        key1 = if (isLocalVideo) effectiveUri else null,
     ) {
-        if (isLocalVideo && !item.thumbnailUrl.isNullOrBlank()) {
+        if (isLocalVideo && !effectiveUri.isNullOrBlank()) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 com.tanmaydatta.onecraft.ui.player.loadLocalVideoThumbnailBitmap(
                     context = context,
-                    uriString = item.thumbnailUrl,
+                    uriString = effectiveUri,
                     targetWidthPx = 600,
                     targetHeightPx = 338,
                 )

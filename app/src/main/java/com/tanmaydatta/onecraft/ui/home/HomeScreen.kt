@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
@@ -353,12 +354,29 @@ fun HomeScreen(
         val clean = com.tanmaydatta.onecraft.data.reco.HomeLayout.withoutRepeats(ids.map { shelves[it.removePrefix(SHELF_ID).toInt()] })
         ids.zip(clean).toMap()
     }
+    val discoverState by com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.state.collectAsState()
+    val discoverScope = rememberCoroutineScope()
+    val homeRefreshAction: () -> Unit = {
+        refreshHome()
+        discoverScope.launch {
+            com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.refresh(force = true)
+        }
+    }
+    val downloadedKeys = remember(com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.tracksRevision.collectAsState().value) {
+        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.downloadedTrackKeys()
+    }
+    val extraBottomPadding = PaddingValues(
+        start = contentPadding.calculateLeftPadding(LocalLayoutDirection.current),
+        end = contentPadding.calculateRightPadding(LocalLayoutDirection.current),
+        top = contentPadding.calculateTopPadding(),
+        bottom = contentPadding.calculateBottomPadding() + 36.dp,
+    )
     com.tanmaydatta.onecraft.ui.components.MarkRefreshBox(
-        isRefreshing = refreshing,
-        onRefresh = refreshHome,
+        isRefreshing = refreshing || discoverState.isRefreshing,
+        onRefresh = homeRefreshAction,
         modifier = Modifier.fillMaxSize(),
     ) {
-        LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize().nestedScroll(covers.scrollWatch)) {
+        LazyColumn(state = listState, contentPadding = extraBottomPadding, modifier = Modifier.fillMaxSize().nestedScroll(covers.scrollWatch)) {
             item(key = "top") {
                 val shownAt by page.currentStateFlow.collectAsState()
                 val hour = remember(shownAt.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
@@ -395,11 +413,30 @@ fun HomeScreen(
                 }
             }
             if (ui.homeStreaks && badges.isNotEmpty()) item(key = "streaks") { StreakPills(badges) }
-            if (ui.speedDial && speedDial.size >= SPEED_DIAL_MIN) item(key = "speed-dial") {
-                SpeedDialSection(speedDial,
-                    strapline = feed.speedDial?.subtitle?.takeIf { it.isNotBlank() }.orEmpty(),
-                    avatarUrl = null, onItemClick = onItemClick, onOpenAll = onOpenSpeedDial,
-                    title = "Speed dial")
+            if (discoverState.isOffline && !discoverState.errorMessage.isNullOrBlank()) {
+                item(key = "discover-offline") {
+                    DiscoverOfflineBanner(
+                        message = discoverState.errorMessage ?: "Offline — showing saved music",
+                        isRefreshing = discoverState.isRefreshing,
+                        onRetry = {
+                            discoverScope.launch {
+                                com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.refresh(force = true)
+                            }
+                        },
+                    )
+                }
+            }
+            if (discoverState.shelves.isNotEmpty()) {
+                discoverState.shelves.forEach { dShelf ->
+                    item(key = "discover:${dShelf.id}", contentType = "discover") {
+                        DiscoverShelfSection(
+                            shelf = dShelf,
+                            downloadedKeys = downloadedKeys,
+                            onPlayTrack = { com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.playDiscoverTrack(it) },
+                            onDownloadTrack = { com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.downloadDiscoverTrack(it) },
+                        )
+                    }
+                }
             }
             if (ui.homeDaylist && daylist != null) item(key = "daylist") {
                 DaylistHero(daylist) {
@@ -408,7 +445,7 @@ fun HomeScreen(
                 }
             }
             val picks = freshPicks ?: feed.quickPicks
-            val hasAnyContent = picks != null || mixes.isNotEmpty() || genreMixes.isNotEmpty() || discover.isNotEmpty() || shownShelves.isNotEmpty() || daylist != null || speedDial.size >= SPEED_DIAL_MIN
+            val hasAnyContent = picks != null || mixes.isNotEmpty() || genreMixes.isNotEmpty() || discover.isNotEmpty() || shownShelves.isNotEmpty() || daylist != null || discoverState.shelves.isNotEmpty()
             if (picks != null || refreshing || picksPending || state is UiState.Loading) {
                 item(key = "quick-picks") {
                     val historyAction: @Composable () -> Unit = {

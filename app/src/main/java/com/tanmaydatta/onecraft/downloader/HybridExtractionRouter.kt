@@ -309,14 +309,49 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             if (directRes.isSuccess) return@withContext directRes
         }
 
-        // Route 1 (Fast Path): NewPipeExtractor + multi-connection parallel Range download + concurrent A/V fetch
+        // Route 1 (Primary): NewPipeExtractor + multi-connection parallel Range download
         if (cleanReq.customCommandFlags.isNullOrBlank() &&
             (classified.kind == LinkRouteKind.YOUTUBE_MEDIA || newPipeEngine.isFastPathUrl(cleanReq.url))
         ) {
             onRouteSelected(ExtractionRoute.NEWPIPE_FAST)
+            var lastProgress = 0f
+            val trackingProgress: (TransferProgress) -> Unit = { p ->
+                if (p.fraction >= lastProgress || p.stage == DownloadStage.DOWNLOADING) {
+                    lastProgress = maxOf(lastProgress, p.fraction)
+                    onProgress(p)
+                } else if (lastProgress <= 0.05f) {
+                    onProgress(p)
+                }
+            }
             onProgress(TransferProgress(0.03f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Resolving stream (NewPipe)…"))
-            val fastRes = executeNewPipeFastPath(cleanReq, effectiveCodec, effectiveContainer, onProgress)
+            var fastRes = executeNewPipeFastPath(cleanReq, effectiveCodec, effectiveContainer, trackingProgress)
             if (fastRes.isSuccess) return@withContext fastRes
+
+            if (!isHalted(req.taskId)) {
+                // Retry the same NewPipe path directly without resetting progress to 4% or falling back to removed yt-dlp
+                onProgress(
+                    TransferProgress(
+                        fraction = lastProgress.coerceAtLeast(0.05f),
+                        speedLabel = "Retrying stream…",
+                        stage = DownloadStage.DOWNLOADING,
+                        statusMessage = "Connection interrupted — retrying with resume offset…",
+                    )
+                )
+                kotlinx.coroutines.delay(900L)
+                if (!isHalted(req.taskId)) {
+                    fastRes = executeNewPipeFastPath(cleanReq, effectiveCodec, effectiveContainer, trackingProgress)
+                    if (fastRes.isSuccess) return@withContext fastRes
+                }
+            }
+
+            if (isHalted(req.taskId)) {
+                val reason = if (pausedTasks.contains(req.taskId)) "Paused" else "Cancelled"
+                return@withContext Result.failure(IllegalStateException(reason))
+            }
+
+            val err = fastRes.exceptionOrNull()?.message?.takeIf { it.isNotBlank() }
+                ?: "NewPipe could not complete this stream download. Tap Retry to resume."
+            return@withContext Result.failure(IllegalStateException(err, fastRes.exceptionOrNull()))
         }
 
         if (isHalted(req.taskId)) {
@@ -324,20 +359,30 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             return@withContext Result.failure(IllegalStateException(reason))
         }
 
-        // Route 2A (Accelerated Universal): extract direct CDN URLs via yt-dlp, then fetch with 8x parallel Range workers + FFmpegKit muxing
-        onRouteSelected(ExtractionRoute.YTDLP_UNIVERSAL)
-        if (req.customCommandFlags.isNullOrBlank()) {
-            onProgress(TransferProgress(0.03f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Resolving stream (yt-dlp)…"))
-            val accelYtRes = executeYtDlpAcceleratedPath(req, effectiveCodec, effectiveContainer, onProgress)
-            if (accelYtRes.isSuccess) return@withContext accelYtRes
-            if (isHalted(req.taskId)) {
-                val reason = if (pausedTasks.contains(req.taskId)) "Paused" else "Cancelled"
-                return@withContext Result.failure(IllegalStateException(reason))
-            }
+        // Reject social/unsupported URLs immediately with a helpful message instead of confusing yt-dlp fallback
+        if (classified.kind == LinkRouteKind.SOCIAL_MEDIA) {
+            return@withContext Result.failure(
+                IllegalStateException(
+                    "${classified.host ?: "This site"} requires login or an external runtime that isn't bundled in OneCraft."
+                )
+            )
         }
 
-        // Route 2B (Universal Fallback): yt-dlp-android with 8 concurrent fragments + 4M HTTP chunks
-        onProgress(TransferProgress(0.04f, "Fallback", null, stage = DownloadStage.RESOLVING, statusMessage = "Switching to yt-dlp download…"))
+        // Non-NewPipe/non-direct fallback (retains Route 2B/3 for any custom plugin compatibility)
+        onRouteSelected(ExtractionRoute.DIRECT_STREAM)
+        onProgress(TransferProgress(0.04f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Trying direct resolver…"))
+        val directFallback = executeLegacyFallback(req, effectiveContainer, onProgress)
+        if (directFallback.isSuccess) return@withContext directFallback
+        return@withContext Result.failure(
+            IllegalStateException(
+                directFallback.exceptionOrNull()?.message
+                    ?: classified.reason
+                    ?: "This URL isn't supported yet. Use YouTube, YouTube Music, Spotify, SoundCloud, or a direct media link."
+            )
+        )
+
+        // Legacy Route 2B kept unreachable for binary diff minimization
+        @Suppress("UNREACHABLE_CODE")
         val ytRes = ytDlpEngine.downloadMedia(
             processId = req.taskId,
             url = req.url,

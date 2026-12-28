@@ -128,6 +128,41 @@ object OpenTuneBackendBridge {
         return song.resolveTrack(vm.allTracks.value) != null
     }
 
+    fun playDiscoverTrack(track: com.tanmaydatta.onecraft.data.sources.DiscoverTrack) {
+        val vm = attachedViewModel ?: return
+        val local = vm.allTracks.value.firstOrNull {
+            it.title.equals(track.title, ignoreCase = true) &&
+                it.artist.equals(track.artist, ignoreCase = true)
+        }
+        if (local != null) {
+            vm.playTrack(local, vm.allTracks.value)
+            return
+        }
+        // Stream via NewPipe/Downloader lookup without leaving Home
+        val queryUrl = track.sourceUrl?.takeIf {
+            it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
+        }
+        if (queryUrl != null) {
+            vm.openDownloadSheet(queryUrl)
+        } else {
+            vm.openDownloadSheet("${track.title} ${track.artist}".trim())
+        }
+    }
+
+    fun downloadDiscoverTrack(track: com.tanmaydatta.onecraft.data.sources.DiscoverTrack) {
+        val vm = attachedViewModel ?: return
+        val target = track.sourceUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+            ?: "${track.title} ${track.artist}".trim()
+        vm.openDownloadSheet(target)
+    }
+
+    fun downloadedTrackKeys(): Set<String> {
+        val vm = attachedViewModel ?: return emptySet()
+        return vm.allTracks.value.mapTo(HashSet()) {
+            "${it.title.trim().lowercase(Locale.US)}|${it.artist.trim().lowercase(Locale.US)}"
+        }
+    }
+
     fun resolveActiveDecoderName(mimeType: String, codecHint: String): String = try {
         val targetMime = mimeType.takeIf { it.isNotBlank() } ?: when (codecHint.uppercase(Locale.US)) {
             "MP3" -> "audio/mpeg"
@@ -184,6 +219,47 @@ object OpenTuneBackendBridge {
 
     fun attach(viewModel: OneCraftViewModel) {
         attachedViewModel = viewModel
+        val appCtx = viewModel.getApplication<android.app.Application>()
+        com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.init(appCtx)
+        com.tanmaydatta.onecraft.data.library.SmartPlaylists.init(appCtx) {
+            val all = viewModel.allTracks.value
+            val likedSongs = all.filter { it.isLiked }.map { it.toOpenTuneSong() }
+            val hist = all.filter { it.lastPlayedAt > 0L || it.playCount > 0 }.flatMap { track ->
+                val count = track.playCount.coerceAtLeast(1).coerceAtMost(50)
+                val ts = track.lastPlayedAt.takeIf { it > 0L } ?: track.dateAdded
+                List(count) {
+                    com.tanmaydatta.onecraft.data.history.HistoryRecord(
+                        videoId = track.id,
+                        title = track.title,
+                        artist = track.artist,
+                        album = track.album,
+                        thumbnailUrl = track.artworkUriString,
+                        durationText = formatDuration(track.durationMs),
+                        durationMs = track.durationMs,
+                        listenedMs = track.durationMs,
+                        playedAt = ts,
+                    )
+                }
+            }
+            val dls = all.filter { it.source == com.tanmaydatta.onecraft.data.model.MediaSource.DOWNLOADED }
+                .associate {
+                    it.id to com.tanmaydatta.onecraft.data.download.DownloadEntry(
+                        videoId = it.id,
+                        state = com.tanmaydatta.onecraft.data.download.DownloadState.DONE,
+                        progress = 1f,
+                        bytes = it.sizeBytes,
+                        song = it.toOpenTuneSong(),
+                        addedAt = it.dateAdded,
+                        codec = it.formatBadges.firstOrNull(),
+                    )
+                }
+            com.tanmaydatta.onecraft.data.library.SmartPlaylists.Facts(
+                history = hist,
+                liked = likedSongs,
+                downloads = dls,
+                playlists = LibraryStore.playlists.value,
+            )
+        }
 
         // 1. Playback, queue, and MiniPlayer callbacks
         playerViewModel.onTogglePlayPause = { viewModel.playbackController.togglePlayPause() }
@@ -603,6 +679,19 @@ object OpenTuneBackendBridge {
     fun Bind(viewModel: OneCraftViewModel) {
         val context = LocalContext.current
         remember(viewModel) { attach(viewModel); true }
+
+        // Refresh zero-config Discover charts in the background if cache is older than 30 min
+        LaunchedEffect(viewModel) {
+            val s = viewModel.settings.value
+            com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.refreshIfStale(
+                com.tanmaydatta.onecraft.data.sources.MusicApiConfig(
+                    appleMusicToken = s.appleMusicApiToken,
+                    spotifyClientId = s.spotifyClientId,
+                    spotifyAccessToken = s.spotifyAccessToken,
+                    youtubeMusicEnabled = s.youtubeMusicEnabled,
+                )
+            )
+        }
 
         // Keep PlayerViewModel + NerdStats synced with Media3 PlaybackController
         LaunchedEffect(viewModel) {

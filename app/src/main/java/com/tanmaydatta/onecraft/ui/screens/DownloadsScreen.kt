@@ -90,6 +90,15 @@ import com.tanmaydatta.onecraft.ui.component.OpenTuneFilterChipRow
 import com.tanmaydatta.onecraft.ui.component.formatBytes
 import com.tanmaydatta.onecraft.ui.theme.TabularMonoTextStyle
 import com.tanmaydatta.onecraft.ui.theme.glassBorderColor
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,8 +113,15 @@ private data class DownloadFileEntry(
     val timestampMs: Long,
     val uriString: String,
     val localPath: String? = null,
-    val linkedTrack: MediaTrack? = null
+    val linkedTrack: MediaTrack? = null,
+    val thumbnailUrl: String? = null,
 )
+
+private fun normalizeDedupTitle(raw: String): String =
+    raw.substringBeforeLast('.')
+        .lowercase(Locale.US)
+        .replace(Regex("""[^a-z0-9]+"""), " ")
+        .trim()
 
 @Composable
 fun DownloadsScreen(
@@ -166,27 +182,50 @@ fun DownloadsScreen(
 
     val allDownloadedEntries = remember(downloads, tracks, documents, refreshKey) {
         val list = mutableListOf<DownloadFileEntry>()
-        val seenNames = mutableSetOf<String>()
+        val seenUris = mutableSetOf<String>()
+        val seenNormKeys = mutableSetOf<String>()
+        val seenDocKeys = mutableSetOf<String>()
+
+        fun markSeen(uri: String?, name: String, path: String? = null) {
+            if (!uri.isNullOrBlank()) seenUris += uri.lowercase(Locale.US)
+            if (!path.isNullOrBlank()) {
+                seenUris += Uri.fromFile(File(path)).toString().lowercase(Locale.US)
+                seenNormKeys += normalizeDedupTitle(File(path).name)
+            }
+            val norm = normalizeDedupTitle(name)
+            if (norm.isNotBlank()) seenNormKeys += norm
+        }
+
+        fun isSeen(uri: String?, name: String, path: String? = null): Boolean {
+            if (!uri.isNullOrBlank() && uri.lowercase(Locale.US) in seenUris) return true
+            if (!path.isNullOrBlank() && Uri.fromFile(File(path)).toString().lowercase(Locale.US) in seenUris) return true
+            val norm = normalizeDedupTitle(name)
+            return norm.isNotBlank() && norm in seenNormKeys
+        }
 
         tracks.filter { it.source == MediaSource.DOWNLOADED || it.source == MediaSource.EXPORTED }
+            .sortedByDescending { if (!it.artworkUriString.isNullOrBlank()) 1 else 0 }
             .forEach { t ->
-                seenNames += t.title.lowercase()
-                list += DownloadFileEntry(
-                    id = "trk_${t.id}",
-                    name = t.title,
-                    category = if (t.mediaType == MediaType.VIDEO) "Video" else "Audio",
-                    sizeBytes = t.sizeBytes,
-                    sourceLabel = t.artist.ifBlank { "OneCraft Download" },
-                    timestampMs = t.dateAdded,
-                    uriString = t.uriString,
-                    linkedTrack = t
-                )
+                if (!isSeen(t.uriString, t.title)) {
+                    markSeen(t.uriString, t.title)
+                    list += DownloadFileEntry(
+                        id = "trk_${t.id}",
+                        name = t.title,
+                        category = if (t.mediaType == MediaType.VIDEO) "Video" else "Audio",
+                        sizeBytes = t.sizeBytes,
+                        sourceLabel = t.artist.ifBlank { "OneCraft Download" },
+                        timestampMs = t.dateAdded,
+                        uriString = t.uriString,
+                        linkedTrack = t,
+                        thumbnailUrl = t.artworkUriString?.takeIf { it.isNotBlank() },
+                    )
+                }
             }
 
         downloads.filter { it.status == JobStatus.COMPLETED }.forEach { dl ->
-            val key = dl.title.lowercase()
-            if (key !in seenNames) {
-                seenNames += key
+            val pathFromUri = dl.localUriString?.takeIf { it.startsWith("file://") }?.let { runCatching { Uri.parse(it).path }.getOrNull() }
+            if (!isSeen(dl.localUriString, dl.title, pathFromUri)) {
+                markSeen(dl.localUriString, dl.title, pathFromUri)
                 val fmtStr = dl.formatBadge ?: dl.preset.label
                 val isAudio = fmtStr.contains("MP3", true) ||
                     fmtStr.contains("OPUS", true) ||
@@ -201,7 +240,8 @@ fun DownloadsScreen(
                     sizeBytes = dl.totalBytes.coerceAtLeast(dl.downloadedBytes),
                     sourceLabel = "$host • ${dl.formatBadge ?: dl.preset.extension.uppercase()}",
                     timestampMs = dl.createdAt,
-                    uriString = dl.localUriString.orEmpty()
+                    uriString = dl.localUriString.orEmpty(),
+                    localPath = pathFromUri,
                 )
             }
         }
@@ -209,24 +249,27 @@ fun DownloadsScreen(
         documents.filter {
             it.parentFolder.contains("Download", true) || it.parentFolder.contains("OneCraft", true)
         }.forEach { doc ->
-            list += DownloadFileEntry(
-                id = "doc_${doc.uriString.hashCode()}",
-                name = doc.displayName,
-                category = "Documents",
-                sizeBytes = doc.sizeBytes,
-                sourceLabel = doc.parentFolder.ifBlank { "Downloads" },
-                timestampMs = doc.modifiedAtMs,
-                uriString = doc.uriString
-            )
+            val docKey = doc.uriString.lowercase(Locale.US)
+            if (seenDocKeys.add(docKey) && !isSeen(doc.uriString, doc.displayName)) {
+                markSeen(doc.uriString, doc.displayName)
+                list += DownloadFileEntry(
+                    id = "doc_${doc.uriString.hashCode()}",
+                    name = doc.displayName,
+                    category = "Documents",
+                    sizeBytes = doc.sizeBytes,
+                    sourceLabel = doc.parentFolder.ifBlank { "Downloads" },
+                    timestampMs = doc.modifiedAtMs,
+                    uriString = doc.uriString,
+                )
+            }
         }
 
         runCatching {
             val dlDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OneCraft")
             if (dlDir.exists() && dlDir.isDirectory) {
-                dlDir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") }?.forEach { file ->
-                    val baseName = file.nameWithoutExtension.lowercase()
-                    if (baseName !in seenNames) {
-                        seenNames += baseName
+                dlDir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") && !it.name.endsWith(".meta.json") }?.forEach { file ->
+                    if (!isSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath)) {
+                        markSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath)
                         val ext = file.extension.lowercase()
                         val cat = when (ext) {
                             "mp4", "mkv", "webm", "mov" -> "Video"
@@ -242,7 +285,7 @@ fun DownloadsScreen(
                             sourceLabel = "Download/OneCraft",
                             timestampMs = file.lastModified(),
                             uriString = Uri.fromFile(file).toString(),
-                            localPath = file.absolutePath
+                            localPath = file.absolutePath,
                         )
                     }
                 }
@@ -782,10 +825,30 @@ private fun DownloadCompletedEntryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            val context = LocalContext.current
+            var videoThumb by remember(entry.uriString, entry.localPath) { mutableStateOf<Bitmap?>(null) }
+            LaunchedEffect(entry.category, entry.thumbnailUrl, entry.uriString, entry.localPath) {
+                if (entry.thumbnailUrl.isNullOrBlank() && entry.category == "Video") {
+                    videoThumb = withContext(Dispatchers.IO) {
+                        val retriever = MediaMetadataRetriever()
+                        runCatching {
+                            when {
+                                !entry.localPath.isNullOrBlank() && File(entry.localPath).exists() ->
+                                    retriever.setDataSource(entry.localPath)
+                                entry.uriString.isNotBlank() ->
+                                    retriever.setDataSource(context, Uri.parse(entry.uriString))
+                                else -> return@runCatching null
+                            }
+                            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: retriever.frameAtTime
+                        }.getOrNull().also { runCatching { retriever.release() } }
+                    }
+                }
+            }
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = cs.primaryContainer.copy(alpha = 0.72f),
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -799,6 +862,21 @@ private fun DownloadCompletedEntryCard(
                         tint = cs.onPrimaryContainer,
                         modifier = Modifier.size(22.dp)
                     )
+                    if (!entry.thumbnailUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = entry.thumbnailUrl,
+                            contentDescription = "${entry.name} thumbnail",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                        )
+                    } else if (videoThumb != null) {
+                        Image(
+                            bitmap = videoThumb!!.asImageBitmap(),
+                            contentDescription = "${entry.name} video thumbnail",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                 }
             }
 

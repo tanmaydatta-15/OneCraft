@@ -1463,9 +1463,6 @@ private fun settingsSections(
                 Entry("High performance mode", "120hz 90hz smooth fps refresh rate frame rate scrolling performance battery unrestricted lag") {
                     HighPerformanceRows(ui)
                 },
-                Entry("Speed dial", "home most played quick grid shortcuts favourites top") {
-                    ToggleRow("Speed dial", ui.speedDial, { v -> AppSettings.updateUi { it.copy(speedDial = v) } }, summary = "Your most-played songs, albums and artists at the top of Home", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.GridView))
-                },
                 Entry("Wide-screen layout", "tablet foldable large screen landscape rail side navigation dock columns") {
                     ToggleRow(
                         "Wide-screen layout",
@@ -1651,11 +1648,13 @@ private fun settingsSections(
             ),
         ),
         Section(
-            "Music sources & downloader engine",
+            "Music Sources & APIs",
             run {
                 val prefs = remember(context) { com.tanmaydatta.onecraft.data.local.PreferencesManager(context.applicationContext) }
                 val ocSettings by prefs.settings.collectAsState(initial = com.tanmaydatta.onecraft.data.local.OneCraftSettings())
                 var showApiTokensDialog by remember { mutableStateOf(false) }
+                var testingConnection by remember { mutableStateOf(false) }
+                var connectionSummary by remember { mutableStateOf<String?>(null) }
                 if (showApiTokensDialog) {
                     var appleToken by remember(ocSettings.appleMusicApiToken) { mutableStateOf(ocSettings.appleMusicApiToken) }
                     var spotifyClient by remember(ocSettings.spotifyClientId) { mutableStateOf(ocSettings.spotifyClientId) }
@@ -1666,7 +1665,7 @@ private fun settingsSections(
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
-                                    "Optional tokens stored only on this device. Leave blank to use public iTunes / NewPipe fallback.",
+                                    "Optional tokens stored only on this device. Leave blank to use public Apple Music RSS / iTunes / NewPipe fallback.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1709,25 +1708,54 @@ private fun settingsSections(
                     )
                 }
                 listOf(
-                    Entry("YouTube Music search", "youtube music newpipe online search") {
+                    Entry("YouTube Music", "youtube music newpipe online search connected") {
+                        val statusBadge = if (ocSettings.youtubeMusicEnabled) "Connected · Zero-login (NewPipe)" else "Disabled"
                         ToggleRow(
-                            "YouTube Music search",
+                            "YouTube Music",
                             ocSettings.youtubeMusicEnabled,
                             { enabled -> scope.launch { prefs.setYoutubeMusicEnabled(enabled) } },
-                            summary = "Include YouTube Music results via NewPipe Extractor",
+                            summary = statusBadge,
                             icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.MusicNote),
                         )
                     },
-                    Entry("Apple Music & Spotify APIs", "apple music spotify api token client id credentials") {
-                        val configured = listOfNotNull(
-                            "Apple Music".takeIf { ocSettings.appleMusicApiToken.isNotBlank() },
-                            "Spotify".takeIf { ocSettings.spotifyAccessToken.isNotBlank() },
-                        ).joinToString(" · ").ifBlank { "Using public fallback" }
+                    Entry("Apple Music & Spotify APIs", "apple music spotify api token client id credentials key needed") {
+                        val appleStatus = if (ocSettings.appleMusicApiToken.isNotBlank()) "Connected" else "Using public fallback"
+                        val spotifyStatus = if (ocSettings.spotifyAccessToken.isNotBlank()) "Connected" else "Using public fallback"
                         NavRow(
                             "Apple Music & Spotify APIs",
                             { showApiTokensDialog = true },
-                            summary = configured,
+                            summary = "Apple Music: $appleStatus · Spotify: $spotifyStatus",
                             icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.AutoAwesome),
+                        )
+                    },
+                    Entry("Test connection", "test connection verify charts api refresh") {
+                        NavRow(
+                            "Test connection",
+                            {
+                                if (!testingConnection) {
+                                    testingConnection = true
+                                    connectionSummary = "Checking YouTube Music, Apple Music & Spotify…"
+                                    scope.launch {
+                                        val res = com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.refresh(
+                                            config = com.tanmaydatta.onecraft.data.sources.MusicApiConfig(
+                                                appleMusicToken = ocSettings.appleMusicApiToken,
+                                                spotifyClientId = ocSettings.spotifyClientId,
+                                                spotifyAccessToken = ocSettings.spotifyAccessToken,
+                                                youtubeMusicEnabled = ocSettings.youtubeMusicEnabled,
+                                            ),
+                                            force = true,
+                                        )
+                                        connectionSummary = if (res.shelves.isNotEmpty()) {
+                                            "Connected · ${res.shelves.size} live shelves (${res.shelves.sumOf { it.tracks.size }} tracks)"
+                                        } else {
+                                            "Offline or unreachable — using cached music"
+                                        }
+                                        testingConnection = false
+                                    }
+                                }
+                            },
+                            summary = connectionSummary ?: "Verify public charts & configured API tokens",
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Refresh),
                         )
                     },
                     Entry("Default audio format", "opus webm m4a mp3 flac download codec") {

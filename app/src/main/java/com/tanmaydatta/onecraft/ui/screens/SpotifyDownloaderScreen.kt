@@ -47,19 +47,23 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +108,7 @@ private val SpotifySoftGreen = Color(0xFFE5F7EC)
 private val WarningBgLight = Color(0xFFFFF4E5)
 private val WarningFgLight = Color(0xFF8A4B08)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SpotifyDownloaderScreen(
     downloads: List<DownloadTaskUi>,
@@ -255,11 +260,30 @@ fun SpotifyDownloaderScreen(
     val isMultiCollection = resolution?.kind == SpotifyResultKind.ALBUM ||
         resolution?.kind == SpotifyResultKind.PLAYLIST
 
-    LazyColumn(
+    var isRefreshing by remember { mutableStateOf(false) }
+    fun triggerRefresh() {
+        isRefreshing = true
+        if (queryText.isNotBlank()) {
+            runResolve(queryText)
+        } else {
+            errorBanner = null
+        }
+        scope.launch {
+            kotlinx.coroutines.delay(450L)
+            isRefreshing = false
+        }
+    }
+
+    PullToRefreshBox(
+        isRefreshing = isRefreshing || isResolving,
+        onRefresh = ::triggerRefresh,
         modifier = modifier
             .fillMaxSize()
             .background(cs.background)
             .testTag("spotify_downloader_screen"),
+    ) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
@@ -268,29 +292,47 @@ fun SpotifyDownloaderScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Header
+        // Header with visible Refresh button
         item(key = "header") {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 16.dp, bottom = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                    .padding(top = 12.dp, bottom = 6.dp),
             ) {
-                Text(
-                    text = "Spotify Downloader",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = cs.onBackground,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Search songs or paste a Spotify or YouTube link",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = cs.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                )
+                IconButton(
+                    onClick = ::triggerRefresh,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag("spotify_refresh_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh downloader",
+                        tint = cs.onBackground,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 48.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Downloader",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = cs.onBackground,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Search songs or paste a Spotify, YouTube, or direct link",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
 
@@ -330,6 +372,11 @@ fun SpotifyDownloaderScreen(
                             onValueChange = {
                                 queryText = it
                                 errorBanner = null
+                                if (isResolving) {
+                                    activeResolveJob?.cancel()
+                                    activeResolveJob = null
+                                    isResolving = false
+                                }
                             },
                             singleLine = true,
                             maxLines = 1,
@@ -353,8 +400,11 @@ fun SpotifyDownloaderScreen(
                             .background(cs.surfaceContainerLow)
                             .clickable {
                                 if (queryText.isNotEmpty()) {
+                                    activeResolveJob?.cancel()
+                                    activeResolveJob = null
+                                    isResolving = false
                                     queryText = ""
-                                    errorBanner = null
+                                    clearPreviousResults()
                                 } else {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                                     val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
@@ -649,6 +699,7 @@ fun SpotifyDownloaderScreen(
                 )
             }
         }
+    }
     }
 }
 
