@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -43,15 +44,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -119,6 +128,11 @@ import com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge
 import com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.resolveTrack
 import com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.toOpenTuneSong
 import com.tanmaydatta.onecraft.ui.home.HomeScreen
+import com.tanmaydatta.onecraft.ui.library.LibraryNav
+import com.tanmaydatta.onecraft.ui.library.LibraryScreen
+import com.tanmaydatta.onecraft.ui.library.LikedScreen
+import com.tanmaydatta.onecraft.ui.library.LocalMusicScreen
+import com.tanmaydatta.onecraft.ui.library.LocalPlaylistScreen
 import com.tanmaydatta.onecraft.ui.pdf.PdfReaderScreen
 import com.tanmaydatta.onecraft.ui.search.SearchScreen
 import com.tanmaydatta.onecraft.ui.settings.SettingsScreen
@@ -158,6 +172,7 @@ enum class OneCraftTab(
     val testTag: String
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_tab_home"),
+    LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_tab_library"),
     PDF(R.string.nav_pdf, Icons.Rounded.PictureAsPdf, Icons.Outlined.PictureAsPdf, "nav_tab_pdf"),
     DOWNLOADER(R.string.nav_downloader, Icons.Rounded.Download, Icons.Outlined.Download, "nav_tab_downloader"),
     TOOLS(R.string.nav_tools, Icons.Rounded.Build, Icons.Outlined.Build, "nav_tab_tools"),
@@ -199,8 +214,25 @@ fun OneCraftApp(
 
     OpenTuneBackendBridge.Bind(viewModel)
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
+    var showDockFolderSheet by remember { mutableStateOf(false) }
+    var showLocalLibraryScreen by rememberSaveable { mutableStateOf(false) }
+    var showLikedLibraryScreen by rememberSaveable { mutableStateOf(false) }
+    var activeLocalPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var startupCrashLog by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = showDockFolderSheet) {
+        showDockFolderSheet = false
+    }
+    BackHandler(enabled = activeLocalPlaylistId != null) {
+        activeLocalPlaylistId = null
+    }
+    BackHandler(enabled = showLikedLibraryScreen) {
+        showLikedLibraryScreen = false
+    }
+    BackHandler(enabled = showLocalLibraryScreen) {
+        showLocalLibraryScreen = false
+    }
 
     LaunchedEffect(Unit) {
         startupCrashLog = OneCraftApplication.readLastCrashLog(context)
@@ -292,6 +324,12 @@ fun OneCraftApp(
             testTag = OneCraftTab.HOME.testTag,
         ),
         ChromeTab(
+            label = stringResource(OneCraftTab.LIBRARY.labelRes),
+            icon = OneCraftTab.LIBRARY.unselectedIcon,
+            selectedIcon = OneCraftTab.LIBRARY.selectedIcon,
+            testTag = OneCraftTab.LIBRARY.testTag,
+        ),
+        ChromeTab(
             label = stringResource(OneCraftTab.PDF.labelRes),
             icon = OneCraftTab.PDF.unselectedIcon,
             selectedIcon = OneCraftTab.PDF.selectedIcon,
@@ -304,26 +342,40 @@ fun OneCraftApp(
             testTag = OneCraftTab.DOWNLOADER.testTag,
         ),
         ChromeTab(
-            label = stringResource(OneCraftTab.TOOLS.labelRes),
-            icon = OneCraftTab.TOOLS.unselectedIcon,
-            selectedIcon = OneCraftTab.TOOLS.selectedIcon,
-            testTag = OneCraftTab.TOOLS.testTag,
+            label = stringResource(R.string.nav_dock_folder),
+            icon = Icons.Outlined.Folder,
+            selectedIcon = Icons.Rounded.FolderOpen,
+            testTag = "nav_tab_dock_folder",
         ),
     )
-    val selectedDockIndex = when (currentTab) {
-        OneCraftTab.HOME -> 0
-        OneCraftTab.PDF -> 1
-        OneCraftTab.DOWNLOADER -> 2
-        OneCraftTab.TOOLS -> 3
-        OneCraftTab.SEARCH -> -1
+    val selectedDockIndex = when {
+        showDockFolderSheet || currentTab == OneCraftTab.TOOLS -> 4
+        currentTab == OneCraftTab.HOME -> 0
+        currentTab == OneCraftTab.LIBRARY -> 1
+        currentTab == OneCraftTab.PDF -> 2
+        currentTab == OneCraftTab.DOWNLOADER -> 3
+        else -> -1
     }
     val onSelectDockIndex: (Int) -> Unit = { idx ->
-        currentTab = when (idx) {
-            0 -> OneCraftTab.HOME
-            1 -> OneCraftTab.PDF
-            2 -> OneCraftTab.DOWNLOADER
-            3 -> OneCraftTab.TOOLS
-            else -> OneCraftTab.HOME
+        when (idx) {
+            0 -> {
+                showDockFolderSheet = false
+                currentTab = OneCraftTab.HOME
+            }
+            1 -> {
+                showDockFolderSheet = false
+                currentTab = OneCraftTab.LIBRARY
+            }
+            2 -> {
+                showDockFolderSheet = false
+                currentTab = OneCraftTab.PDF
+            }
+            3 -> {
+                showDockFolderSheet = false
+                currentTab = OneCraftTab.DOWNLOADER
+            }
+            4 -> showDockFolderSheet = !showDockFolderSheet
+            else -> currentTab = OneCraftTab.HOME
         }
     }
 
@@ -568,6 +620,31 @@ fun OneCraftApp(
                                         )
                                     }
 
+                                    OneCraftTab.LIBRARY -> Box(contentModifier) {
+                                        val libraryNav = remember(viewModel) {
+                                            LibraryNav(
+                                                downloads = { viewModel.openDownloadsManager(true) },
+                                                local = { showLocalLibraryScreen = true },
+                                                replay = { viewModel.openHistory(true) },
+                                                settings = { viewModel.openSettings(true) },
+                                                liked = { showLikedLibraryScreen = true },
+                                                playlist = { plId -> activeLocalPlaylistId = plId },
+                                                browse = { currentTab = OneCraftTab.SEARCH },
+                                                server = { viewModel.openSettings(true) },
+                                                radio = {
+                                                    tracks.shuffled().firstOrNull()?.let { viewModel.playTrack(it, tracks.shuffled()) }
+                                                },
+                                                importPlaylist = { currentTab = OneCraftTab.DOWNLOADER },
+                                                history = { viewModel.openHistory(true) },
+                                            )
+                                        }
+                                        LibraryScreen(
+                                            contentPadding = tabContentPadding,
+                                            actions = songActions,
+                                            nav = libraryNav,
+                                        )
+                                    }
+
                                     OneCraftTab.PDF -> Box(modifier = Modifier.fillMaxSize()) {
                                         PdfReaderScreen(
                                             initialUri = null,
@@ -664,6 +741,193 @@ fun OneCraftApp(
                     onShowSongInfo = viewModel::openSongInfo,
                     onBack = { viewModel.openFolders(false) }
                 )
+            }
+
+            // Full-Screen Local Library Overlay (launched from Dock Folder or Library screen)
+            AnimatedVisibility(
+                visible = showLocalLibraryScreen && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                val localActions = remember(tracks, currentTrackId, isPlaying) {
+                    OpenTuneBackendBridge.songActions(viewModel, tracks)
+                }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    LocalMusicScreen(
+                        contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                        actions = localActions,
+                        onBack = { showLocalLibraryScreen = false },
+                    )
+                }
+            }
+
+            // Full-Screen Liked Music Overlay
+            AnimatedVisibility(
+                visible = showLikedLibraryScreen && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                val likedActions = remember(tracks, currentTrackId, isPlaying) {
+                    OpenTuneBackendBridge.songActions(viewModel, tracks)
+                }
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    LikedScreen(
+                        contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                        actions = likedActions,
+                        onBack = { showLikedLibraryScreen = false },
+                    )
+                }
+            }
+
+            // Full-Screen Local Playlist Overlay
+            AnimatedVisibility(
+                visible = activeLocalPlaylistId != null && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                activeLocalPlaylistId?.let { plId ->
+                    val plActions = remember(tracks, currentTrackId, isPlaying) {
+                        OpenTuneBackendBridge.songActions(viewModel, tracks)
+                    }
+                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                        LocalPlaylistScreen(
+                            id = plId,
+                            contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                            actions = plActions,
+                            onBack = { activeLocalPlaylistId = null },
+                        )
+                    }
+                }
+            }
+
+            // Dock Folder Popup Sheet (contains Local Library + quick shortcuts)
+            AnimatedVisibility(
+                visible = showDockFolderSheet && !uiState.isInPipMode,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) { showDockFolderSheet = false },
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(28.dp),
+                        tonalElevation = 8.dp,
+                        shadowElevation = 16.dp,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 520.dp)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 92.dp)
+                            .clickable(
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                indication = null,
+                            ) { }
+                            .testTag("dock_folder_sheet"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.nav_dock_folder),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                IconButton(
+                                    onClick = { showDockFolderSheet = false },
+                                    modifier = Modifier.testTag("dock_folder_close_btn"),
+                                ) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close folder")
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DockFolderTile(
+                                    title = stringResource(R.string.nav_local_library),
+                                    subtitle = "On-device audio",
+                                    icon = Icons.Rounded.LibraryMusic,
+                                    testTag = "dock_folder_local_library",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showDockFolderSheet = false
+                                        showLocalLibraryScreen = true
+                                    },
+                                )
+                                DockFolderTile(
+                                    title = "Folders",
+                                    subtitle = "Browse by folder",
+                                    icon = Icons.Rounded.FolderOpen,
+                                    testTag = "dock_folder_browse_folders",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showDockFolderSheet = false
+                                        viewModel.openFolders(true)
+                                    },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DockFolderTile(
+                                    title = stringResource(R.string.nav_tools),
+                                    subtitle = "Converters & EQ",
+                                    icon = Icons.Rounded.Build,
+                                    testTag = "dock_folder_tools",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showDockFolderSheet = false
+                                        currentTab = OneCraftTab.TOOLS
+                                    },
+                                )
+                                DockFolderTile(
+                                    title = "Downloads",
+                                    subtitle = if (activeDownloadsCount > 0) "$activeDownloadsCount active" else "Queue & files",
+                                    icon = Icons.Rounded.Download,
+                                    testTag = "dock_folder_downloads",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showDockFolderSheet = false
+                                        viewModel.openDownloadsManager(true)
+                                    },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DockFolderTile(
+                                    title = "Settings",
+                                    subtitle = "Sources & Opus",
+                                    icon = Icons.Rounded.Settings,
+                                    testTag = "dock_folder_settings",
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        showDockFolderSheet = false
+                                        viewModel.openSettings(true)
+                                    },
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
 
             // Full-Screen Local Document Browser (All Files / Directories / Favorites / Recycle Bin)
@@ -1254,5 +1518,65 @@ private fun ExpandedPlayerOverlayHost(
             onEqualizer = { viewModel.openEqualizer(true) },
             onDevices = { viewModel.openEqualizer(true) },
         )
+    }
+}
+
+@Composable
+private fun DockFolderTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .testTag(testTag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

@@ -258,7 +258,7 @@ class HybridMediaEngineTest {
     }
 
     @Test
-    fun `bundled demo content is removed and nextlib av1 decoder is present`() {
+    fun `bundled demo content is removed safely`() {
         val fallback = com.tanmaydatta.onecraft.R.drawable.bg_cover_midnight
         assertEquals(fallback, com.tanmaydatta.onecraft.data.repository.OneCraftRepository.sanitizeDrawableId(0x7f05005d, fallback))
         assertEquals(
@@ -268,7 +268,6 @@ class HybridMediaEngineTest {
                 fallback
             )
         )
-        assertTrue(com.tanmaydatta.onecraft.diagnostics.DeviceCapabilityInspector.isMedia3Av1DecoderPresent())
 
         val summary = DeviceDiagnosticsReport(
             deviceModel = "OPPO CPH2733",

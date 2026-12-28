@@ -15,8 +15,9 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.Immutable
 import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.stream.StreamInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -234,60 +235,11 @@ object UniversalLinkResolvers {
         url: String,
         timeoutMs: Long = INSPECT_TIMEOUT_MS
     ): Result<List<InstagramCarouselEntry>> = withContext(Dispatchers.IO) {
-        val procId = "ig_inspect_${System.currentTimeMillis()}"
-        try {
-            val entriesResult = withTimeout(timeoutMs) {
-                YoutubeDL.getInstance().init(context.applicationContext)
-                val request = YoutubeDLRequest(url.trim()).apply {
-                    addOption("--dump-single-json")
-                    addOption("--skip-download")
-                    addOption("--socket-timeout", "12")
-                }
-                val response = YoutubeDL.getInstance().execute(request, procId)
-                val raw = response.out.trim()
-                val root = JSONObject(raw)
-                val entries = root.optJSONArray("entries")
-                val results = mutableListOf<InstagramCarouselEntry>()
-                if (entries != null && entries.length() > 0) {
-                    for (i in 0 until entries.length()) {
-                        val item = entries.optJSONObject(i) ?: continue
-                        val itemUrl = item.optString("webpage_url").ifBlank { item.optString("url") }.ifBlank { url }
-                        val ext = item.optString("ext").lowercase()
-                        val isVideo = ext in setOf("mp4", "webm", "mov") || item.optDouble("duration", 0.0) > 0.0
-                        results += InstagramCarouselEntry(
-                            id = item.optString("id", "ig_$i"),
-                            index = i + 1,
-                            title = item.optString("title", "Carousel Item #${i + 1}").ifBlank { "Carousel Item #${i + 1}" },
-                            url = itemUrl,
-                            thumbnailUrl = item.optString("thumbnail").takeIf { it.isNotBlank() },
-                            isVideo = isVideo
-                        )
-                    }
-                } else {
-                    val ext = root.optString("ext").lowercase()
-                    val isVideo = ext in setOf("mp4", "webm", "mov") || root.optDouble("duration", 0.0) > 0.0
-                    results += InstagramCarouselEntry(
-                        id = root.optString("id", "ig_0"),
-                        index = 1,
-                        title = root.optString("title", "Instagram Media").ifBlank { "Instagram Media" },
-                        url = url.trim(),
-                        thumbnailUrl = root.optString("thumbnail").takeIf { it.isNotBlank() },
-                        isVideo = isVideo
-                    )
-                }
-                results
-            }
-            Result.success(entriesResult)
-        } catch (_: TimeoutCancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
-            Result.failure(IllegalStateException("Instagram inspection timed out after ${timeoutMs / 1000L}s"))
-        } catch (ce: CancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
-            throw ce
-        } catch (t: Throwable) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
-            Result.failure(t)
-        }
+        Result.failure(
+            UnsupportedOperationException(
+                "Instagram carousel extraction requires the optional yt-dlp plugin, which is omitted from this slim build."
+            )
+        )
     }
 
     /**
@@ -299,141 +251,118 @@ object UniversalLinkResolvers {
         rawUrl: String,
         timeoutMs: Long = INSPECT_TIMEOUT_MS
     ): Result<InspectedMediaFormats> = withContext(Dispatchers.IO) {
-        val procId = "fmt_inspect_${System.currentTimeMillis()}"
         try {
             val inspected = withTimeout(timeoutMs) {
-                YoutubeDL.getInstance().init(context.applicationContext)
-                val effectiveUrl = if (isPlainSongSearchQuery(rawUrl)) "ytsearch1:${rawUrl.trim()}" else rawUrl.trim()
-                val request = YoutubeDLRequest(effectiveUrl).apply {
-                    addOption("--dump-single-json")
-                    addOption("--no-playlist")
-                    addOption("--skip-download")
-                    addOption("--socket-timeout", "15")
-                }
-                val response = YoutubeDL.getInstance().execute(request, procId)
-                val rawOut = response.out.trim()
-            val jsonText = rawOut.lineSequence().firstOrNull { it.trim().startsWith("{") } ?: rawOut
-            var root = JSONObject(jsonText)
-            val entries = root.optJSONArray("entries")
-            if (entries != null && entries.length() > 0) {
-                root = entries.optJSONObject(0) ?: root
-            }
-
-            val title = root.optString("title", "Untitled Media").ifBlank { "Untitled Media" }
-            val uploader = root.optString("uploader")
-                .ifBlank { root.optString("channel") }
-                .ifBlank { "Media Source" }
-            val durationSec = root.optLong("duration", 0L).coerceAtLeast(0L)
-            val thumbnailUrl = root.optString("thumbnail").takeIf { it.isNotBlank() }
-
-            // Parse subtitles + automatic_captions maps
-            val subtitleMap = linkedMapOf<String, String>()
-            fun collectSubMap(obj: JSONObject?, suffix: String) {
-                if (obj == null) return
-                val keys = obj.keys()
-                while (keys.hasNext()) {
-                    val langCode = keys.next()
-                    if (langCode.equals("live_chat", ignoreCase = true)) continue
-                    val arr = obj.optJSONArray(langCode)
-                    val friendly = arr?.optJSONObject(0)?.optString("name")?.takeIf { it.isNotBlank() }
-                        ?: langCode.uppercase()
-                    if (langCode !in subtitleMap) {
-                        subtitleMap[langCode] = "$friendly$suffix"
+                val targetUrl = rawUrl.trim()
+                val service = runCatching { NewPipe.getServiceByUrl(targetUrl) }.getOrElse {
+                    when {
+                        targetUrl.contains("soundcloud.com", true) -> ServiceList.SoundCloud
+                        targetUrl.contains("bandcamp.com", true) -> ServiceList.Bandcamp
+                        targetUrl.contains("youtube.com", true) || targetUrl.contains("youtu.be", true) -> ServiceList.YouTube
+                        else -> throw UnsupportedOperationException(
+                            "Format inspection supports YouTube, YouTube Music, SoundCloud, and Bandcamp links in this slim build."
+                        )
                     }
                 }
-            }
-            collectSubMap(root.optJSONObject("subtitles"), "")
-            collectSubMap(root.optJSONObject("automatic_captions"), " (auto)")
+                val info = StreamInfo.getInfo(service, targetUrl)
+                val title = info.name?.ifBlank { "Untitled Media" } ?: "Untitled Media"
+                val uploader = info.uploaderName?.ifBlank { service.serviceInfo.name } ?: service.serviceInfo.name
+                val durationSec = info.duration.coerceAtLeast(0L)
+                val thumbnailUrl = info.thumbnails.maxByOrNull { it.width }?.url?.takeIf { it.isNotBlank() }
 
-            val formatsArr = root.optJSONArray("formats") ?: JSONArray()
-            val audioList = mutableListOf<StreamFormatOption>()
-            val videoOnlyList = mutableListOf<StreamFormatOption>()
-            val combinedList = mutableListOf<StreamFormatOption>()
-
-            for (i in 0 until formatsArr.length()) {
-                val f = formatsArr.optJSONObject(i) ?: continue
-                val id = f.optString("format_id").ifBlank { continue }
-                val ext = f.optString("ext", "mp4").lowercase()
-                if (ext == "mhtml" || id.startsWith("sb")) continue
-
-                val vcodec = f.optString("vcodec", "none").lowercase()
-                val acodec = f.optString("acodec", "none").lowercase()
-                val hasVideo = vcodec.isNotBlank() && vcodec != "none"
-                val hasAudio = acodec.isNotBlank() && acodec != "none"
-                if (!hasVideo && !hasAudio) continue
-
-                val height = f.optInt("height", 0)
-                val width = f.optInt("width", 0)
-                val fps = f.optDouble("fps", 0.0).toInt()
-                val abr = f.optDouble("abr", 0.0).toInt()
-                val vbr = f.optDouble("vbr", 0.0).toInt()
-                val tbr = f.optDouble("tbr", 0.0).toInt()
-                val size = f.optLong("filesize", 0L).takeIf { it > 0L }
-                    ?: f.optLong("filesize_approx", 0L).coerceAtLeast(0L)
-                val lang = f.optString("language").takeIf { it.isNotBlank() && it != "null" }
-                val note = f.optString("format_note").takeIf { it.isNotBlank() && it != "null" }
-
-                val option = StreamFormatOption(
-                    formatId = id,
-                    ext = ext,
-                    codecLabel = normalizeCodecDisplay(if (hasVideo) vcodec else acodec, ext),
-                    resolutionLabel = when {
-                        hasVideo && height > 0 -> "${height}p${if (fps >= 48) fps.toString() else ""}"
-                        hasVideo && width > 0 -> "${width}w"
-                        else -> "${(abr.takeIf { it > 0 } ?: tbr).coerceAtLeast(64)} kbps"
-                    },
-                    fps = fps,
-                    bitrateKbps = if (hasVideo) (vbr.takeIf { it > 0 } ?: tbr) else (abr.takeIf { it > 0 } ?: tbr),
-                    fileSizeBytes = size,
-                    isAudioOnly = !hasVideo && hasAudio,
-                    isVideoOnly = hasVideo && !hasAudio,
-                    language = lang,
-                    note = note
-                )
-
-                when {
-                    option.isAudioOnly -> audioList += option
-                    option.isVideoOnly -> videoOnlyList += option
-                    else -> combinedList += option
+                val subtitleMap = linkedMapOf<String, String>()
+                info.subtitles.forEach { sub ->
+                    val code = sub.languageTag.orEmpty().ifBlank { "sub" }
+                    if (code !in subtitleMap) {
+                        subtitleMap[code] = sub.displayLanguageName.orEmpty().ifBlank { code.uppercase() }
+                    }
                 }
-            }
 
-            val sortedAudio = audioList
-                .sortedWith(
-                    compareByDescending<StreamFormatOption> { it.ext == "m4a" || it.codecLabel == "AAC" }
-                        .thenByDescending { it.bitrateKbps }
-                )
-                .distinctBy { "${it.ext}_${it.bitrateKbps}_${it.language}" }
-                .take(12)
-            val sortedVideo = videoOnlyList
-                .sortedWith(
-                    compareByDescending<StreamFormatOption> {
-                        it.resolutionLabel.substringBefore("p").toIntOrNull() ?: 0
-                    }.thenByDescending { it.ext == "mp4" }
-                        .thenByDescending { it.fps }
-                        .thenByDescending { it.bitrateKbps }
-                )
-                .distinctBy { "${it.resolutionLabel}_${it.codecLabel}_${it.ext}" }
-                .take(16)
+                val audioList = info.audioStreams.orEmpty()
+                    .filter { !it.content.isNullOrBlank() }
+                    .map { a ->
+                        val ext = (a.format?.suffix ?: "webm").lowercase()
+                        val codec = normalizeCodecDisplay(a.codec.orEmpty(), ext)
+                        StreamFormatOption(
+                            formatId = a.itag.takeIf { it > 0 }?.toString() ?: "a_${a.averageBitrate}",
+                            ext = ext,
+                            codecLabel = codec,
+                            resolutionLabel = "${a.averageBitrate.coerceAtLeast(48)} kbps",
+                            fps = 0,
+                            bitrateKbps = a.averageBitrate,
+                            fileSizeBytes = 0L,
+                            isAudioOnly = true,
+                            isVideoOnly = false,
+                        )
+                    }
+                    .sortedWith(
+                        compareByDescending<StreamFormatOption> { it.codecLabel == "OPUS" }
+                            .thenByDescending { it.bitrateKbps }
+                    )
+                    .distinctBy { "${it.ext}_${it.bitrateKbps}" }
+                    .take(12)
 
-            // Prefer highest-resolution MP4 video + highest-bitrate M4A/AAC audio for Best Quality Merge
-            val bestVideo = sortedVideo.firstOrNull { it.ext == "mp4" } ?: sortedVideo.firstOrNull()
-            val bestAudio = sortedAudio.firstOrNull { it.ext == "m4a" || it.codecLabel == "AAC" }
-                ?: sortedAudio.firstOrNull()
-            val suggestedSummary = buildString {
-                if (bestVideo != null && bestAudio != null) {
-                    append("${bestVideo.resolutionLabel} ${bestVideo.ext.uppercase()} (${bestVideo.codecLabel}) + ${bestAudio.ext.uppercase()} ${bestAudio.codecLabel} (${bestAudio.resolutionLabel})")
-                } else if (combinedList.isNotEmpty()) {
-                    val c = combinedList.last()
-                    append("${c.resolutionLabel} ${c.codecLabel} (${c.ext.uppercase()})")
-                } else {
-                    append("Best available stream (Auto)")
+                val videoOnlyList = info.videoOnlyStreams.orEmpty()
+                    .filter { !it.content.isNullOrBlank() }
+                    .map { v ->
+                        val ext = (v.format?.suffix ?: "mp4").lowercase()
+                        val codec = normalizeCodecDisplay(v.codec.orEmpty(), ext)
+                        val res = v.resolution.orEmpty().ifBlank { if (v.height > 0) "${v.height}p" else "Video" }
+                        StreamFormatOption(
+                            formatId = v.itag.takeIf { it > 0 }?.toString() ?: "v_${res}_${codec}",
+                            ext = ext,
+                            codecLabel = codec,
+                            resolutionLabel = res,
+                            fps = v.fps,
+                            bitrateKbps = v.bitrate / 1000,
+                            fileSizeBytes = 0L,
+                            isAudioOnly = false,
+                            isVideoOnly = true,
+                        )
+                    }
+                    .sortedWith(
+                        compareByDescending<StreamFormatOption> {
+                            it.resolutionLabel.substringBefore("p").toIntOrNull() ?: 0
+                        }.thenByDescending { it.fps }.thenByDescending { it.bitrateKbps }
+                    )
+                    .distinctBy { "${it.resolutionLabel}_${it.codecLabel}_${it.ext}" }
+                    .take(16)
+
+                val combinedList = info.videoStreams.orEmpty()
+                    .filter { !it.content.isNullOrBlank() }
+                    .map { v ->
+                        val ext = (v.format?.suffix ?: "mp4").lowercase()
+                        val codec = normalizeCodecDisplay(v.codec.orEmpty(), ext)
+                        val res = v.resolution.orEmpty().ifBlank { if (v.height > 0) "${v.height}p" else "Video" }
+                        StreamFormatOption(
+                            formatId = v.itag.takeIf { it > 0 }?.toString() ?: "c_${res}",
+                            ext = ext,
+                            codecLabel = codec,
+                            resolutionLabel = res,
+                            fps = v.fps,
+                            bitrateKbps = v.bitrate / 1000,
+                            fileSizeBytes = 0L,
+                            isAudioOnly = false,
+                            isVideoOnly = false,
+                        )
+                    }
+                    .take(8)
+
+                val bestVideo = videoOnlyList.firstOrNull { it.ext == "mp4" } ?: videoOnlyList.firstOrNull()
+                val bestAudio = audioList.firstOrNull { it.codecLabel == "OPUS" } ?: audioList.firstOrNull()
+                val suggestedSummary = when {
+                    bestVideo != null && bestAudio != null ->
+                        "${bestVideo.resolutionLabel} ${bestVideo.ext.uppercase()} (${bestVideo.codecLabel}) + ${bestAudio.codecLabel} (${bestAudio.resolutionLabel})"
+                    combinedList.isNotEmpty() -> {
+                        val c = combinedList.first()
+                        "${c.resolutionLabel} ${c.codecLabel} (${c.ext.uppercase()})"
+                    }
+                    else -> "Best available stream (Auto)"
                 }
-            }
-            val safeTitle = OneCraftCoreBridge.sanitizeFilename(title).ifBlank { title }
+                val safeTitle = OneCraftCoreBridge.sanitizeFilename(title).ifBlank { title }
 
                 InspectedMediaFormats(
-                    sourceUrl = effectiveUrl,
+                    sourceUrl = targetUrl,
                     title = safeTitle,
                     uploader = uploader,
                     durationSec = durationSec,
@@ -442,20 +371,17 @@ object UniversalLinkResolvers {
                     suggestedVideoId = bestVideo?.formatId,
                     suggestedAudioId = bestAudio?.formatId,
                     suggestedSummary = suggestedSummary,
-                    audioFormats = sortedAudio,
-                    videoOnlyFormats = sortedVideo,
-                    combinedFormats = combinedList.take(8)
+                    audioFormats = audioList,
+                    videoOnlyFormats = videoOnlyList,
+                    combinedFormats = combinedList,
                 )
             }
             Result.success(inspected)
         } catch (_: TimeoutCancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
             Result.failure(IllegalStateException("Format inspection timed out after ${timeoutMs / 1000L}s"))
         } catch (ce: CancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
             throw ce
         } catch (t: Throwable) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
             Result.failure(t)
         }
     }

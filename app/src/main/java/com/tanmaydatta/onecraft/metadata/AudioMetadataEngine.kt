@@ -76,7 +76,145 @@ object AudioMetadataEngine {
     private val LRC_TIMESTAMP_REGEX = Regex("""\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?]""")
     private val LRC_META_TAG_REGEX = Regex("""^\[[a-zA-Z]{2,8}:.*]$""")
     private val INVALID_FILENAME_CHARS = Regex("""[/\\:*?"<>|]""")
-    private val JAUDIOTAGGER_EXTENSIONS = setOf("mp3", "m4a", "mp4", "flac", "ogg", "wav")
+    private val JAUDIOTAGGER_EXTENSIONS = setOf("mp3", "m4a", "mp4", "flac", "ogg", "opus", "wav")
+
+    data class PendingTagWrite(
+        val track: MediaTrack,
+        val tags: EditableAudioTags,
+        val stagedFile: File?,
+        val ext: String,
+        val persistedArtworkUri: String?,
+        val removeArtwork: Boolean
+    )
+
+    private val pendingWritesByUri = java.util.concurrent.ConcurrentHashMap<String, PendingTagWrite>()
+
+    /** Provided by PlaybackController so disk writes targeting the actively playing URI are safely deferred. */
+    @Volatile
+    var activePlayingUriProvider: (() -> String?)? = null
+
+    fun hasPendingWrite(uriString: String): Boolean = pendingWritesByUri.containsKey(uriString)
+
+    suspend fun flushAllPendingWritesExcept(context: Context, activeUri: String?) = withContext(Dispatchers.IO) {
+        val readyUris = pendingWritesByUri.keys().toList().filter { uri ->
+            activeUri.isNullOrBlank() || !uri.equals(activeUri, ignoreCase = true)
+        }
+        for (uriStr in readyUris) {
+            flushPendingWriteForUri(context, uriStr)
+        }
+    }
+
+    suspend fun flushPendingWriteForUri(context: Context, uriString: String): Boolean = withContext(Dispatchers.IO) {
+        val pending = pendingWritesByUri.remove(uriString) ?: return@withContext false
+        val staged = pending.stagedFile ?: return@withContext false
+        if (!staged.exists() || staged.length() <= 0L) return@withContext false
+        val trackUri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return@withContext false
+        return@withContext try {
+            val wrote = applyTaggedFileToUri(
+                context = context,
+                trackUri = trackUri,
+                ext = pending.ext,
+                fileToWrite = staged,
+                tags = pending.tags,
+                allowRename = true
+            )
+            wrote.first
+        } catch (_: Throwable) {
+            false
+        } finally {
+            runCatching { staged.delete() }
+        }
+    }
+
+    private fun applyTaggedFileToUri(
+        context: Context,
+        trackUri: Uri,
+        ext: String,
+        fileToWrite: File,
+        tags: EditableAudioTags,
+        allowRename: Boolean
+    ): Pair<Boolean, String?> {
+        var renamedPath: String? = null
+        return when (trackUri.scheme) {
+            "file" -> {
+                val target = File(trackUri.path.orEmpty())
+                val parent = target.parentFile
+                if (parent != null && parent.canWrite()) {
+                    // Atomic swap via sibling temp file so partial bytes are never exposed.
+                    val tmpSibling = File(parent, ".${target.name}.${System.currentTimeMillis()}.tagtmp")
+                    try {
+                        fileToWrite.copyTo(tmpSibling, overwrite = true)
+                        if (!tmpSibling.renameTo(target)) {
+                            tmpSibling.copyTo(target, overwrite = true)
+                        }
+                    } finally {
+                        if (tmpSibling.exists() && tmpSibling != target) runCatching { tmpSibling.delete() }
+                    }
+                } else {
+                    fileToWrite.copyTo(target, overwrite = true)
+                }
+                if (tags.embeddedLyrics.isNotBlank() && target.parentFile?.canWrite() == true) {
+                    runCatching {
+                        File(target.parentFile, "${target.nameWithoutExtension}.lrc").writeText(tags.embeddedLyrics)
+                    }
+                }
+                val finalFile = if (allowRename) renameTrackFile(context, target, tags.artist, tags.title) else target
+                renamedPath = finalFile?.absolutePath ?: target.absolutePath
+                true to renamedPath
+            }
+            "content" -> {
+                context.contentResolver.openOutputStream(trackUri, "wt")?.use { out ->
+                    fileToWrite.inputStream().use { input -> input.copyTo(out) }
+                } ?: return false to null
+
+                val cleanTitle = sanitizeFileNameSegment(tags.title)
+                val cleanArtist = sanitizeFileNameSegment(tags.artist)
+                val desiredDisplayName = if (allowRename && cleanTitle.isNotBlank()) {
+                    val base = if (cleanArtist.isNotBlank()) "$cleanArtist - $cleanTitle" else cleanTitle
+                    "$base.$ext"
+                } else null
+
+                runCatching {
+                    val cv = ContentValues().apply {
+                        put(MediaStore.Audio.Media.TITLE, tags.title.trim())
+                        if (tags.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, tags.artist.trim())
+                        if (tags.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, tags.album.trim())
+                        if (desiredDisplayName != null) {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, desiredDisplayName)
+                        }
+                        put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
+                    }
+                    context.contentResolver.update(trackUri, cv, null, null)
+                }
+
+                runCatching {
+                    context.contentResolver.query(
+                        trackUri,
+                        arrayOf(MediaStore.MediaColumns.DATA),
+                        null,
+                        null,
+                        null
+                    )?.use { cursor ->
+                        if (cursor.moveToFirst()) {
+                            val dataPath = cursor.getString(0)
+                            if (!dataPath.isNullOrBlank()) {
+                                renamedPath = dataPath
+                                val f = File(dataPath)
+                                if (tags.embeddedLyrics.isNotBlank() && f.parentFile?.canWrite() == true) {
+                                    runCatching {
+                                        File(f.parentFile, "${f.nameWithoutExtension}.lrc").writeText(tags.embeddedLyrics)
+                                    }
+                                }
+                                MediaScannerConnection.scanFile(context, arrayOf(dataPath), null, null)
+                            }
+                        }
+                    }
+                }
+                true to renamedPath
+            }
+            else -> false to null
+        }
+    }
 
     /**
      * Parses synced LRC (including multi-timestamp lines `[00:12.34][01:02.50]text` and metadata tag stripping)
@@ -582,100 +720,93 @@ object AudioMetadataEngine {
             }
 
             val fileToWrite: File
+            var wroteToFileFlag = true
             if (ext in JAUDIOTAGGER_EXTENSIONS) {
                 val tagRes = writeTagsWithJaudiotagger(srcFile, tags, coverJpegBytes, removeArtwork)
                 if (tagRes.isFailure) {
-                    return@withContext TagSaveResult.Error(
-                        tagRes.exceptionOrNull()?.message ?: "Jaudiotagger failed to write .$ext metadata."
-                    )
+                    // Jaudiotagger 2.3.15 may not parse all Opus containers; keep updated metadata in library + sidecar .lrc
+                    if (ext == "opus") {
+                        wroteToFileFlag = false
+                        fileToWrite = srcFile
+                    } else {
+                        return@withContext TagSaveResult.Error(
+                            tagRes.exceptionOrNull()?.message ?: "Jaudiotagger failed to write .$ext metadata."
+                        )
+                    }
+                } else {
+                    fileToWrite = srcFile
                 }
-                fileToWrite = srcFile
             } else {
                 return@withContext TagSaveResult.Error(
                     "Direct tag editing for .$ext requires MP3, M4A, FLAC, OGG, or OPUS."
                 )
             }
 
+            if (!wroteToFileFlag) {
+                return@withContext TagSaveResult.Success(
+                    updatedTags = tags,
+                    updatedArtworkUri = resolvedArtworkUri,
+                    writtenToFile = false,
+                    renamedFilePath = null
+                )
+            }
+
+            // Never truncate, overwrite, or rename a file while Media3/ExoPlayer is actively playing it.
+            val activeUri = activePlayingUriProvider?.invoke()
+            val isActivelyPlayingThisFile = !activeUri.isNullOrBlank() &&
+                activeUri.equals(track.uriString, ignoreCase = true)
+            if (isActivelyPlayingThisFile) {
+                val pendingDir = File(context.cacheDir, "pending_tags").apply { mkdirs() }
+                val stagedCopy = File(pendingDir, "${safeTrackKey}_${System.currentTimeMillis()}.$ext")
+                fileToWrite.copyTo(stagedCopy, overwrite = true)
+                pendingWritesByUri.remove(track.uriString)?.stagedFile?.let { old -> runCatching { old.delete() } }
+                pendingWritesByUri[track.uriString] = PendingTagWrite(
+                    track = track,
+                    tags = tags,
+                    stagedFile = stagedCopy,
+                    ext = ext,
+                    persistedArtworkUri = resolvedArtworkUri,
+                    removeArtwork = removeArtwork
+                )
+                return@withContext TagSaveResult.Success(
+                    updatedTags = tags,
+                    updatedArtworkUri = resolvedArtworkUri,
+                    writtenToFile = false,
+                    renamedFilePath = null
+                )
+            }
+
             var renamedPath: String? = null
-            when (trackUri?.scheme) {
-                "file" -> {
-                    val target = File(trackUri.path.orEmpty())
-                    fileToWrite.copyTo(target, overwrite = true)
-                    // Write sidecar .lrc if lyrics are present
-                    if (tags.embeddedLyrics.isNotBlank() && target.parentFile?.canWrite() == true) {
-                        runCatching {
-                            File(target.parentFile, "${target.nameWithoutExtension}.lrc").writeText(tags.embeddedLyrics)
-                        }
+            if (trackUri != null && (trackUri.scheme == "file" || trackUri.scheme == "content")) {
+                try {
+                    val (ok, path) = applyTaggedFileToUri(
+                        context = context,
+                        trackUri = trackUri,
+                        ext = ext,
+                        fileToWrite = fileToWrite,
+                        tags = tags,
+                        allowRename = true
+                    )
+                    if (!ok) {
+                        return@withContext TagSaveResult.Error("Storage denied write stream for this track.")
                     }
-                    val renamed = renameTrackFile(context, target, tags.artist, tags.title)
-                    renamedPath = renamed?.absolutePath ?: target.absolutePath
-                }
-                "content" -> {
-                    try {
-                        context.contentResolver.openOutputStream(trackUri, "wt")?.use { out ->
-                            fileToWrite.inputStream().use { input -> input.copyTo(out) }
-                        } ?: return@withContext TagSaveResult.Error("Storage denied write stream for this track.")
-
-                        val cleanTitle = sanitizeFileNameSegment(tags.title)
-                        val cleanArtist = sanitizeFileNameSegment(tags.artist)
-                        val desiredDisplayName = if (cleanTitle.isNotBlank()) {
-                            val base = if (cleanArtist.isNotBlank()) "$cleanArtist - $cleanTitle" else cleanTitle
-                            "$base.$ext"
-                        } else null
-
-                        runCatching {
-                            val cv = ContentValues().apply {
-                                put(MediaStore.Audio.Media.TITLE, tags.title.trim())
-                                if (tags.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, tags.artist.trim())
-                                if (tags.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, tags.album.trim())
-                                if (desiredDisplayName != null) {
-                                    put(MediaStore.MediaColumns.DISPLAY_NAME, desiredDisplayName)
-                                }
-                                put(MediaStore.MediaColumns.DATE_MODIFIED, System.currentTimeMillis() / 1000L)
-                            }
-                            context.contentResolver.update(trackUri, cv, null, null)
-                        }
-
-                        // Query resolved file path for MediaScanner & sidecar .lrc
-                        runCatching {
-                            context.contentResolver.query(
-                                trackUri,
-                                arrayOf(MediaStore.MediaColumns.DATA),
-                                null,
-                                null,
-                                null
-                            )?.use { cursor ->
-                                if (cursor.moveToFirst()) {
-                                    val dataPath = cursor.getString(0)
-                                    if (!dataPath.isNullOrBlank()) {
-                                        renamedPath = dataPath
-                                        val f = File(dataPath)
-                                        if (tags.embeddedLyrics.isNotBlank() && f.parentFile?.canWrite() == true) {
-                                            runCatching {
-                                                File(f.parentFile, "${f.nameWithoutExtension}.lrc").writeText(tags.embeddedLyrics)
-                                            }
-                                        }
-                                        MediaScannerConnection.scanFile(context, arrayOf(dataPath), null, null)
-                                    }
-                                }
-                            }
-                        }
-                    } catch (sec: SecurityException) {
-                        val intentSender = when {
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> runCatching {
-                                MediaStore.createWriteRequest(context.contentResolver, listOf(trackUri)).intentSender
-                            }.getOrNull()
-                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException ->
-                                sec.userAction.actionIntent.intentSender
-                            else -> null
-                        }
-                        if (intentSender != null) {
-                            return@withContext TagSaveResult.NeedsWritePermission(intentSender)
-                        }
-                        return@withContext TagSaveResult.Error("Write permission required to modify this audio file.")
+                    renamedPath = path
+                } catch (sec: SecurityException) {
+                    val intentSender = when {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> runCatching {
+                            MediaStore.createWriteRequest(context.contentResolver, listOf(trackUri)).intentSender
+                        }.getOrNull()
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && sec is RecoverableSecurityException ->
+                            sec.userAction.actionIntent.intentSender
+                        else -> null
                     }
+                    if (intentSender != null) {
+                        return@withContext TagSaveResult.NeedsWritePermission(intentSender)
+                    }
+                    return@withContext TagSaveResult.Error("Write permission required to modify this audio file.")
                 }
-                else -> return@withContext TagSaveResult.Error("Unsupported URI scheme for tagging.")
+            } else {
+                return@withContext TagSaveResult.Error("Unsupported URI scheme for tagging.")
             }
 
             TagSaveResult.Success(

@@ -433,7 +433,25 @@ fun SongListItem(
                 SelectionTick(picked)
             } else {
                 trailing()
-                if (markDownload) download?.let { DownloadBadge(it.state, it.progress) }
+                if (markDownload) {
+                    val existingDownload = download
+                    val isOnlineSource = song.playbackSourceId?.startsWith("http", ignoreCase = true) == true
+                    val isLocal = !isOnlineSource || com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.isLocalOrDownloaded(song)
+                    if (existingDownload != null) {
+                        DownloadBadge(existingDownload.state, existingDownload.progress)
+                    } else if (!isLocal) {
+                        IconButton(
+                            onClick = { com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestDownload(song) },
+                        ) {
+                            Icon(
+                                com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
+                                contentDescription = "Download",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
                 if (hasMenu) {
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(if (poster) AppIcons.MoreHoriz else AppIcons.MoreVert), contentDescription = "More options")

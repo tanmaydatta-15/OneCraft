@@ -7,6 +7,8 @@
     <string name="nav_tools">Tools</string>
     <string name="nav_explore">Explore</string>
     <string name="nav_library">Library</string>
+    <string name="nav_local_library">Local Library</string>
+    <string name="nav_dock_folder">Folder</string>
     <string name="nav_search">Search</string>
     <string name="nav_convert">Convert</string>
     <string name="search_placeholder">Search library or paste media URL…</string>

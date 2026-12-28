@@ -29,6 +29,7 @@ import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
 import com.tanmaydatta.onecraft.data.repository.OneCraftRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -120,7 +121,7 @@ class MediaDownloadWorker(
         val prefVideoFmt = parseEnum(inputData.getString(KEY_PREFERRED_VIDEO_FMT), PreferredVideoFormatPref.QUALITY)
         val prefCodec = parseEnum(inputData.getString(KEY_PREFERRED_CODEC), VideoCodecPreference.AUTO)
         val container = parseEnum(inputData.getString(KEY_VIDEO_CONTAINER), VideoContainerOption.MP4)
-        val audioFormat = parseEnum(inputData.getString(KEY_AUDIO_FORMAT), AudioFormatPref.NOT_SPECIFIED)
+        val audioFormat = parseEnum(inputData.getString(KEY_AUDIO_FORMAT), AudioFormatPref.OPUS)
         val mp3Bitrate = parseEnum(inputData.getString(KEY_MP3_BITRATE), Mp3BitrateOption.KBPS_320)
         val embedMetadata = inputData.getBoolean(KEY_EMBED_METADATA, true)
         val embedSubs = inputData.getBoolean(KEY_EMBED_SUBS, false)
@@ -157,7 +158,11 @@ class MediaDownloadWorker(
                 embedSubtitles = embedSubs,
                 saveThumbnail = saveThumb,
                 restrictFilenames = restrictNames,
-                customCommandFlags = customFlags
+                customCommandFlags = customFlags,
+                parallelStreams = runCatching {
+                    com.tanmaydatta.onecraft.data.local.PreferencesManager(applicationContext)
+                        .settings.first().downloadChunkStreams.coerceIn(1, 8)
+                }.getOrDefault(ChunkedDownloadEngine.DEFAULT_STREAMS),
             )
 
             val outputResult = router.execute(

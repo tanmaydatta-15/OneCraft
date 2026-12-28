@@ -7,7 +7,6 @@ import android.media.MediaMetadataRetriever
 import com.tanmaydatta.onecraft.data.model.AudioTargetFormat
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
-import com.yausername.ffmpeg.FFmpeg
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,9 +30,8 @@ data class ProbedMediaInfo(
 )
 
 /**
- * Native FFmpeg command engine powered exclusively by `youtubedl-android:ffmpeg`
- * (`com.yausername.ffmpeg.FFmpeg`) and Android `MediaExtractor` / `MediaMetadataRetriever`.
- * Eliminates `com.arthenica:ffmpeg-kit` JNI symbol conflicts (`av_log_default_callback`).
+ * Slim-build media probing engine backed by Android `MediaExtractor` and `MediaMetadataRetriever`.
+ * The bundled `youtubedl-android:ffmpeg` native library was removed to shrink APK size.
  */
 object FfmpegKitEngine {
 
@@ -70,7 +68,6 @@ object FfmpegKitEngine {
         synchronized(this) {
             if (initAttempted && initAvailable) return true
             return try {
-                runCatching { FFmpeg.getInstance().init(ctx) }
                 val bin = findFfmpegBinary(ctx)
                 if (bin != null && bin.exists()) {
                     runCatching { bin.setExecutable(true, false) }
@@ -80,7 +77,7 @@ object FfmpegKitEngine {
                     initFailureReason = null
                 } else {
                     initAvailable = false
-                    initFailureReason = "youtubedl-ffmpeg binary not yet unpacked on this device"
+                    initFailureReason = "Software FFmpeg is not bundled in this slim build — using Android Media3 / MediaCodec"
                 }
                 initAttempted = true
                 initAvailable

@@ -1216,12 +1216,12 @@ class MobileSession {
 
             "ocr_status" -> JSONObject()
                 .put("available", false)
-                .put("engine", "Unavailable in FOSS build (ML Kit removed)")
+                .put("engine", "Not bundled in this build")
                 .toString()
 
             "ocr_recognize" -> JSONObject()
                 .put("text", "")
-                .put("error", "Offline OCR (ML Kit) is not available in this FOSS build.")
+                .put("error", "Offline OCR is not bundled in this build.")
                 .toString()
 
             "text_paragraphs" -> {

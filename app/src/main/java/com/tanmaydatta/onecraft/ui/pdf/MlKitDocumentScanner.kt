@@ -1,6 +1,6 @@
 /*
- * OneCraft — Document Scanner Stub (FOSS Build)
- * Proprietary Google Play Services ML Kit Document Scanner is excluded in this FOSS build.
+ * OneCraft — Document Scanner Stub
+ * External document scanner SDK is not bundled in this slim build.
  */
 package com.tanmaydatta.onecraft.ui.pdf
 
@@ -14,7 +14,7 @@ fun rememberMlKitDocumentScannerLauncher(
 ): () -> Unit {
     return {
         onMessage(
-            "Google Document Scanner is not available in this FOSS build. " +
+            "Document scanner is not bundled in this build. " +
                 "Import a PDF or convert camera images to PDF instead."
         )
     }

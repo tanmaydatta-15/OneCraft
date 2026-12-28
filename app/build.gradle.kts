@@ -82,14 +82,7 @@ android {
         "lib/x86_64/**"
       )
       pickFirsts += listOf(
-        "**/libc++_shared.so",
-        "**/libavcodec.so",
-        "**/libavformat.so",
-        "**/libavutil.so",
-        "**/libswresample.so",
-        "**/libswscale.so",
-        "**/libavfilter.so",
-        "**/libavdevice.so"
+        "**/libc++_shared.so"
       )
     }
     resources {
@@ -160,14 +153,12 @@ dependencies {
   implementation(libs.androidx.media3.transformer)
   implementation(libs.androidx.media3.effect)
   implementation(libs.androidx.media3.common)
-  // Removed conflicting ffmpeg-kit-full-gpl, aria2c, avif-coder, jxl-coder, and exifinterface to shrink APK size
-  implementation(libs.nextlib.media3ext)
+  // Removed nextlib-media3ext, youtubedl-library, and youtubedl-ffmpeg to shrink APK size;
+  // playback and downloads use Android OS MediaCodec/Media3 + NewPipeExtractor + ChunkedDownloadEngine.
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.newpipe.extractor)
-  implementation(libs.youtubedl.library)
-  implementation(libs.youtubedl.ffmpeg)
   implementation(libs.okhttp)
   implementation(libs.jaudiotagger)
   implementation(libs.pdfbox.android)

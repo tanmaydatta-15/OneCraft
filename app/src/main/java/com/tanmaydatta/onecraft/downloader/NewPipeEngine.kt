@@ -199,6 +199,7 @@ class NewPipeEngine(
 
                 val audioStreams = info.audioStreams.orEmpty().filter { !it.content.isNullOrBlank() }
             val preferOpus = preferredAudioFormat == AudioFormatPref.OPUS ||
+                preferredAudioFormat == AudioFormatPref.NOT_SPECIFIED ||
                 (!audioOnly && preferredContainer != VideoContainerOption.MP4)
 
             val bestAudio = selectBestAudioStream(audioStreams, preferOpus)
@@ -329,18 +330,24 @@ class NewPipeEngine(
         preferOpus: Boolean
     ): AudioStream? {
         if (streams.isEmpty()) return null
-        val preferred = if (preferOpus) {
-            streams.filter {
+        if (preferOpus) {
+            val opusItagPriority = listOf(251, 250, 249)
+            for (targetItag in opusItagPriority) {
+                streams.firstOrNull { it.itag == targetItag }?.let { return it }
+            }
+            val opusStreams = streams.filter {
                 val codec = (it.codec.orEmpty() + " " + it.format?.name.orEmpty()).lowercase()
                 codec.contains("opus") || codec.contains("webm")
             }
-        } else {
-            streams.filter {
-                val codec = (it.codec.orEmpty() + " " + it.format?.name.orEmpty()).lowercase()
-                codec.contains("mp4a") || codec.contains("m4a") || codec.contains("aac")
+            if (opusStreams.isNotEmpty()) {
+                return opusStreams.maxByOrNull { it.averageBitrate }
             }
+        }
+        val m4aStreams = streams.filter {
+            val codec = (it.codec.orEmpty() + " " + it.format?.name.orEmpty()).lowercase()
+            codec.contains("mp4a") || codec.contains("m4a") || codec.contains("aac")
         }.ifEmpty { streams }
-        return preferred.maxByOrNull { it.averageBitrate }
+        return m4aStreams.maxByOrNull { it.averageBitrate }
     }
 
     private fun parseHeight(stream: VideoStream): Int {

@@ -55,7 +55,8 @@ data class HybridDownloadRequest(
     val embedSubtitles: Boolean,
     val saveThumbnail: Boolean,
     val restrictFilenames: Boolean,
-    val customCommandFlags: String?
+    val customCommandFlags: String?,
+    val parallelStreams: Int = ChunkedDownloadEngine.DEFAULT_STREAMS,
 )
 
 data class HybridDownloadOutput(
@@ -97,6 +98,8 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         }
 
         fun isDirectStreamUrl(rawUrl: String): Boolean {
+            val classified = UniversalLinkRouter.classify(rawUrl)
+            if (classified.kind == LinkRouteKind.DIRECT_FILE) return true
             val clean = rawUrl.substringBefore('?').substringBefore('#').lowercase()
             val ext = clean.substringAfterLast('.', "")
             return ext in DIRECT_MEDIA_EXTENSIONS
@@ -173,6 +176,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
     }
 
     private val newPipeEngine by lazy { NewPipeEngine(streamClient) }
+    private val chunkedEngine by lazy { ChunkedDownloadEngine(streamClient) }
     val ytDlpEngine = YtDlpEngine(context)
     private val legacyResolver = MediaUrlResolver()
 
@@ -238,19 +242,80 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             else -> req.videoContainer
         }
 
-        // Route 3 (Direct Stream fast check): raw .mp4/.mkv/.webm/.mp3/.opus/.m4a/.flac/.m3u8 URLs
-        if (req.customCommandFlags.isNullOrBlank() && isDirectStreamUrl(req.url)) {
+        // Sanitize & classify incoming link (strips si/igsh/utm_* tracking params, rejects non-HTTP(S))
+        val classified = UniversalLinkRouter.classify(req.url)
+        val cleanReq = if (classified.normalizedUrl.startsWith("http")) {
+            req.copy(url = classified.normalizedUrl)
+        } else {
+            return@withContext Result.failure(
+                IllegalArgumentException(classified.reason ?: "Only http:// and https:// URLs are supported.")
+            )
+        }
+
+        // Route 3 (Direct Stream fast check): raw .mp4/.mkv/.webm/.mp3/.opus/.m4a/.flac/.zip/.apk/.pdf URLs via ChunkedDownloadEngine
+        if (cleanReq.customCommandFlags.isNullOrBlank() &&
+            (classified.kind == LinkRouteKind.DIRECT_FILE || isDirectStreamUrl(cleanReq.url))
+        ) {
             onRouteSelected(ExtractionRoute.DIRECT_STREAM)
-            onProgress(TransferProgress(0.03f, "Connecting", null, stage = DownloadStage.RESOLVING, statusMessage = "Checking direct stream…"))
-            val directRes = downloadDirectStream(req, effectiveContainer, onProgress)
+            onProgress(TransferProgress(0.03f, "Connecting", null, stage = DownloadStage.RESOLVING, statusMessage = "Probing direct stream…"))
+            val ext = classified.fileExtension?.takeIf { it.isNotBlank() }
+                ?: cleanReq.url.substringBefore('?').substringAfterLast('.', "bin").take(8)
+            val targetFile = File(cleanReq.workDir, "${cleanReq.taskId}.$ext")
+            val chunkedRes = runCatching {
+                chunkedEngine.download(
+                    url = cleanReq.url,
+                    destination = targetFile,
+                    requestedStreams = cleanReq.parallelStreams.coerceIn(1, 8),
+                    onProgress = { snap ->
+                        val frac = if (snap.totalBytes > 0L) {
+                            (snap.downloadedBytes.toFloat() / snap.totalBytes.toFloat()).coerceIn(0f, 1f)
+                        } else 0.1f
+                        val speedLabel = if (snap.speedBytesPerSec > 0L) {
+                            val mbps = snap.speedBytesPerSec / (1024.0 * 1024.0)
+                            String.format(java.util.Locale.US, "%.1f MB/s · %dx", mbps, snap.activeStreams.coerceAtLeast(1))
+                        } else "Downloading"
+                        val etaText = snap.etaSeconds?.let { "${it}s" }
+                        onProgress(
+                            TransferProgress(
+                                fraction = frac,
+                                speedLabel = speedLabel,
+                                etaLabel = etaText,
+                                downloadedBytes = snap.downloadedBytes,
+                                totalBytes = snap.totalBytes,
+                                stage = DownloadStage.DOWNLOADING,
+                                statusMessage = "Downloading (${snap.activeStreams.coerceAtLeast(1)} streams)…",
+                            )
+                        )
+                    },
+                )
+            }
+            if (chunkedRes.isSuccess) {
+                val outFile = chunkedRes.getOrThrow()
+                val lowerExt = outFile.extension.lowercase()
+                val isVideo = lowerExt in setOf("mp4", "mkv", "webm", "mov", "avi", "m4v")
+                return@withContext Result.success(
+                    HybridDownloadOutput(
+                        file = outFile,
+                        title = outFile.nameWithoutExtension,
+                        artist = classified.host,
+                        extension = lowerExt,
+                        isVideo = isVideo,
+                        route = ExtractionRoute.DIRECT_STREAM,
+                        codecBadge = lowerExt.uppercase().ifBlank { "FILE" },
+                    )
+                )
+            }
+            val directRes = downloadDirectStream(cleanReq, effectiveContainer, onProgress)
             if (directRes.isSuccess) return@withContext directRes
         }
 
         // Route 1 (Fast Path): NewPipeExtractor + multi-connection parallel Range download + concurrent A/V fetch
-        if (req.customCommandFlags.isNullOrBlank() && newPipeEngine.isFastPathUrl(req.url)) {
+        if (cleanReq.customCommandFlags.isNullOrBlank() &&
+            (classified.kind == LinkRouteKind.YOUTUBE_MEDIA || newPipeEngine.isFastPathUrl(cleanReq.url))
+        ) {
             onRouteSelected(ExtractionRoute.NEWPIPE_FAST)
             onProgress(TransferProgress(0.03f, "Resolving", null, stage = DownloadStage.RESOLVING, statusMessage = "Resolving stream (NewPipe)…"))
-            val fastRes = executeNewPipeFastPath(req, effectiveCodec, effectiveContainer, onProgress)
+            val fastRes = executeNewPipeFastPath(cleanReq, effectiveCodec, effectiveContainer, onProgress)
             if (fastRes.isSuccess) return@withContext fastRes
         }
 
@@ -1226,11 +1291,11 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         DownloadFormatPreset.AUDIO_MP3_STANDARD -> AudioTargetFormat.MP3
         DownloadFormatPreset.AUDIO_FLAC_LOSSLESS -> AudioTargetFormat.FLAC
         else -> when (audioPref) {
-            AudioFormatPref.OPUS -> AudioTargetFormat.OPUS
+            AudioFormatPref.OPUS,
+            AudioFormatPref.NOT_SPECIFIED -> AudioTargetFormat.OPUS
             AudioFormatPref.MP3 -> AudioTargetFormat.MP3
             AudioFormatPref.FLAC -> AudioTargetFormat.FLAC
-            AudioFormatPref.M4A,
-            AudioFormatPref.NOT_SPECIFIED -> AudioTargetFormat.M4A
+            AudioFormatPref.M4A -> AudioTargetFormat.M4A
         }
     }
 

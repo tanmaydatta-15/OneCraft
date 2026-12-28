@@ -12,8 +12,10 @@ import com.tanmaydatta.onecraft.data.model.MediaSource
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import com.tanmaydatta.onecraft.data.model.MediaType
 import com.tanmaydatta.onecraft.metadata.AutoTagEngine
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.StreamInfo
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -182,29 +184,26 @@ object SpotifyTrackResolver {
         item.youtubeUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
             ?.let { return@withContext Result.success(it) }
 
-        val procId = "sp_res_${System.currentTimeMillis()}_${item.id.hashCode()}"
         try {
             val url = withTimeout(DOWNLOAD_URL_TIMEOUT_MS) {
-                YoutubeDL.getInstance().init(context.applicationContext)
-                val query = "ytsearch1:${item.searchQuery} audio"
-                val req = YoutubeDLRequest(query).apply {
-                    addOption("--get-id")
-                    addOption("--no-playlist")
-                    addOption("--socket-timeout", "12")
-                }
-                val resp = YoutubeDL.getInstance().execute(req, procId)
-                val videoId = resp.out.lineSequence()
-                    .map { it.trim() }
-                    .firstOrNull { it.matches(Regex("^[A-Za-z0-9_-]{8,16}$")) }
+                val extractor = ServiceList.YouTube.getSearchExtractor(
+                    "${item.searchQuery} audio",
+                    listOf("videos"),
+                    "",
+                )
+                extractor.fetchPage()
+                val info = SearchInfo.getInfo(extractor)
+                val firstUrl = info.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .firstOrNull { !it.url.isNullOrBlank() }
+                    ?.url
                     ?: error("No matching audio stream found for \"${item.title}\"")
-                "https://www.youtube.com/watch?v=$videoId"
+                firstUrl
             }
             Result.success(url)
         } catch (_: TimeoutCancellationException) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
             Result.failure(IllegalStateException("Timed out finding audio stream — try again"))
         } catch (t: Throwable) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
             Result.failure(t)
         }
     }
@@ -432,48 +431,33 @@ object SpotifyTrackResolver {
         context: Context,
         url: String,
     ): SpotifyResolutionResult {
-        val procId = "sp_url_${System.currentTimeMillis()}"
-        return try {
-            YoutubeDL.getInstance().init(context.applicationContext)
-            val req = YoutubeDLRequest(url).apply {
-                addOption("--dump-single-json")
-                addOption("--no-playlist")
-                addOption("--skip-download")
-                addOption("--socket-timeout", "10")
-            }
-            val resp = YoutubeDL.getInstance().execute(req, procId)
-            val raw = resp.out.lineSequence().firstOrNull { it.trim().startsWith("{") } ?: resp.out.trim()
-            val json = JSONObject(raw)
-            val title = json.optString("title", "Audio Track").ifBlank { "Audio Track" }
-            val artist = json.optString("uploader").ifBlank { json.optString("channel", "Online Audio") }
-            val thumb = json.optString("thumbnail").takeIf { it.isNotBlank() }
-            val durMs = (json.optLong("duration", 0L) * 1000L).coerceAtLeast(0L)
-            val id = json.optString("id", "url_${url.hashCode()}")
-            val preview = withTimeoutOrNull(3_000L) {
-                runCatching { searchItunes("$title $artist", limit = 1).firstOrNull()?.previewAudioUrl }.getOrNull()
-            }
-
-            val item = SpotifyDownloadItem(
-                id = id,
-                title = title,
-                artist = artist,
-                artworkUrl = thumb,
-                previewAudioUrl = preview,
-                durationMs = durMs,
-                youtubeUrl = url,
-                warningMessage = if (preview.isNullOrBlank()) "No 30s preview available — ready to download MP3" else null,
-            )
-            SpotifyResolutionResult(
-                kind = SpotifyResultKind.TRACK,
-                headerTitle = title,
-                headerSubtitle = artist,
-                coverUrl = thumb,
-                items = listOf(item),
-            )
-        } catch (t: Throwable) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
-            throw t
+        val info = StreamInfo.getInfo(ServiceList.YouTube, url)
+        val title = info.name?.ifBlank { "Audio Track" } ?: "Audio Track"
+        val artist = info.uploaderName?.ifBlank { "Online Audio" } ?: "Online Audio"
+        val thumb = info.thumbnails.maxByOrNull { it.height }?.url?.takeIf { it.isNotBlank() }
+        val durMs = (info.duration.coerceAtLeast(0L) * 1000L)
+        val id = info.id?.ifBlank { "url_${url.hashCode()}" } ?: "url_${url.hashCode()}"
+        val preview = withTimeoutOrNull(3_000L) {
+            runCatching { searchItunes("$title $artist", limit = 1).firstOrNull()?.previewAudioUrl }.getOrNull()
         }
+
+        val item = SpotifyDownloadItem(
+            id = id,
+            title = title,
+            artist = artist,
+            artworkUrl = thumb,
+            previewAudioUrl = preview,
+            durationMs = durMs,
+            youtubeUrl = url,
+            warningMessage = if (preview.isNullOrBlank()) "No 30s preview available — ready to download Opus" else null,
+        )
+        return SpotifyResolutionResult(
+            kind = SpotifyResultKind.TRACK,
+            headerTitle = title,
+            headerSubtitle = artist,
+            coverUrl = thumb,
+            items = listOf(item),
+        )
     }
 
     private suspend fun resolveTextSearch(
@@ -551,46 +535,34 @@ object SpotifyTrackResolver {
         }
     }
 
-    private fun searchYtDlp(context: Context, query: String, limit: Int): List<SpotifyDownloadItem> {
-        val procId = "sp_search_${System.currentTimeMillis()}"
-        return try {
-            YoutubeDL.getInstance().init(context.applicationContext)
-            val req = YoutubeDLRequest("ytsearch$limit:$query").apply {
-                addOption("--flat-playlist")
-                addOption("--dump-json")
-                addOption("--socket-timeout", "10")
-            }
-            val resp = YoutubeDL.getInstance().execute(req, procId)
-            buildList {
-                for (line in resp.out.lineSequence()) {
-                    val trimmed = line.trim()
-                    if (!trimmed.startsWith("{")) continue
-                    val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: continue
-                    val id = obj.optString("id").ifBlank { continue }
-                    val title = obj.optString("title").ifBlank { continue }
-                    val uploader = obj.optString("uploader").ifBlank { obj.optString("channel", "Audio") }
-                    val durMs = (obj.optLong("duration", 0L) * 1000L).coerceAtLeast(0L)
-                    val thumb = obj.optJSONArray("thumbnails")
-                        ?.let { arr -> if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("url") else null }
-                        ?.takeIf { it.isNotBlank() }
+    private fun searchYtDlp(context: Context, query: String, limit: Int): List<SpotifyDownloadItem> =
+        runCatching {
+            val extractor = ServiceList.YouTube.getSearchExtractor(query, listOf("videos"), "")
+            extractor.fetchPage()
+            val info = SearchInfo.getInfo(extractor)
+            info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .take(limit)
+                .mapNotNull { item ->
+                    val url = item.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val id = Regex("""(?:v=|youtu\.be/|/shorts/)([A-Za-z0-9_-]{8,16})""")
+                        .find(url)?.groupValues?.getOrNull(1)
+                        ?: url.hashCode().toString()
+                    val title = item.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                    val uploader = item.uploaderName?.ifBlank { "Audio" } ?: "Audio"
+                    val durMs = (item.duration.coerceAtLeast(0L) * 1000L)
+                    val thumb = item.thumbnails.maxByOrNull { it.height }?.url?.takeIf { it.isNotBlank() }
                         ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
-                    add(
-                        SpotifyDownloadItem(
-                            id = id,
-                            title = title,
-                            artist = uploader,
-                            artworkUrl = thumb,
-                            durationMs = durMs,
-                            youtubeUrl = "https://www.youtube.com/watch?v=$id",
-                        )
+                    SpotifyDownloadItem(
+                        id = id,
+                        title = title,
+                        artist = uploader,
+                        artworkUrl = thumb,
+                        durationMs = durMs,
+                        youtubeUrl = url,
                     )
                 }
-            }
-        } catch (t: Throwable) {
-            runCatching { YoutubeDL.getInstance().destroyProcessById(procId) }
-            emptyList()
-        }
-    }
+        }.getOrDefault(emptyList())
 
     private fun fetchEmbedEntityJson(type: String, id: String): JSONObject? = runCatching {
         val embedUrl = "https://open.spotify.com/embed/$type/$id"

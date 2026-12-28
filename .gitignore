@@ -19,3 +19,7 @@ debug.keystore
 *.apk
 release_assets/
 .ci-keystore/
+*.part
+*.part.meta.json
+*.log
+last_crash.txt

@@ -165,9 +165,14 @@ class PreferencesManager(private val context: Context) {
         val DL_INCOGNITO_MODE = booleanPreferencesKey("dl_incognito_mode")
         val DL_ARCHIVE_ENABLED = booleanPreferencesKey("dl_archive_enabled")
         val DL_CONCURRENT_FRAGMENTS = intPreferencesKey("dl_concurrent_fragments")
+        val DL_CHUNK_STREAMS = intPreferencesKey("dl_chunk_streams")
         val DL_RATE_LIMIT_KBPS = intPreferencesKey("dl_rate_limit_kbps")
         val DL_FORCE_IPV4 = booleanPreferencesKey("dl_force_ipv4")
         val DL_CUSTOM_CLI_TEMPLATE = stringPreferencesKey("dl_custom_cli_template")
+        val API_APPLE_MUSIC_TOKEN = stringPreferencesKey("api_apple_music_token")
+        val API_SPOTIFY_CLIENT_ID = stringPreferencesKey("api_spotify_client_id")
+        val API_SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("api_spotify_access_token")
+        val API_YT_MUSIC_ENABLED = booleanPreferencesKey("api_yt_music_enabled")
 
         // Privacy, Security & What's New
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
@@ -246,7 +251,7 @@ class PreferencesManager(private val context: Context) {
             downloadVideoContainer = parseEnum(prefs[Keys.DL_VIDEO_CONTAINER], VideoContainerPref.MP4),
             preferredDownloadCodec = parseEnum(prefs[Keys.PREFERRED_DOWNLOAD_CODEC], VideoCodecPreference.AUTO),
             downloadVideoResolution = parseEnum(prefs[Keys.DL_VIDEO_RES], VideoResolutionPref.RES_1080P),
-            downloadAudioFormat = parseEnum(prefs[Keys.DL_AUDIO_FORMAT], AudioFormatPref.NOT_SPECIFIED),
+            downloadAudioFormat = parseEnum(prefs[Keys.DL_AUDIO_FORMAT], AudioFormatPref.OPUS),
             preferredVideoFormat = parseEnum(prefs[Keys.DL_PREFERRED_VIDEO_FORMAT], PreferredVideoFormatPref.QUALITY),
             videoQualityLimit = parseEnum(prefs[Keys.DL_VIDEO_QUALITY_LIMIT], VideoQualityLimitPref.BEST),
             downloadAudioQuality = parseEnum(prefs[Keys.DL_AUDIO_QUALITY], DownloadAudioQualityPref.UNLIMITED),
@@ -319,10 +324,15 @@ class PreferencesManager(private val context: Context) {
 
             downloadIncognitoMode = prefs[Keys.DL_INCOGNITO_MODE] ?: false,
             downloadArchiveEnabled = prefs[Keys.DL_ARCHIVE_ENABLED] ?: false,
-            downloadConcurrentFragments = (prefs[Keys.DL_CONCURRENT_FRAGMENTS] ?: 8).coerceIn(1, 16),
+            downloadConcurrentFragments = (prefs[Keys.DL_CONCURRENT_FRAGMENTS] ?: 4).coerceIn(1, 16),
+            downloadChunkStreams = (prefs[Keys.DL_CHUNK_STREAMS] ?: 4).coerceIn(1, 8),
             downloadRateLimitKbps = (prefs[Keys.DL_RATE_LIMIT_KBPS] ?: 0).coerceAtLeast(0),
             downloadForceIpv4 = prefs[Keys.DL_FORCE_IPV4] ?: false,
             downloadCustomCliTemplate = prefs[Keys.DL_CUSTOM_CLI_TEMPLATE].orEmpty(),
+            appleMusicApiToken = prefs[Keys.API_APPLE_MUSIC_TOKEN].orEmpty(),
+            spotifyClientId = prefs[Keys.API_SPOTIFY_CLIENT_ID].orEmpty(),
+            spotifyAccessToken = prefs[Keys.API_SPOTIFY_ACCESS_TOKEN].orEmpty(),
+            youtubeMusicEnabled = prefs[Keys.API_YT_MUSIC_ENABLED] ?: true,
 
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH].orEmpty(),
@@ -479,9 +489,14 @@ class PreferencesManager(private val context: Context) {
     suspend fun setDownloadIncognitoMode(v: Boolean) = edit { it[Keys.DL_INCOGNITO_MODE] = v }
     suspend fun setDownloadArchiveEnabled(v: Boolean) = edit { it[Keys.DL_ARCHIVE_ENABLED] = v }
     suspend fun setDownloadConcurrentFragments(v: Int) = edit { it[Keys.DL_CONCURRENT_FRAGMENTS] = v.coerceIn(1, 16) }
+    suspend fun setDownloadChunkStreams(v: Int) = edit { it[Keys.DL_CHUNK_STREAMS] = v.coerceIn(1, 8) }
     suspend fun setDownloadRateLimitKbps(v: Int) = edit { it[Keys.DL_RATE_LIMIT_KBPS] = v.coerceAtLeast(0) }
     suspend fun setDownloadForceIpv4(v: Boolean) = edit { it[Keys.DL_FORCE_IPV4] = v }
     suspend fun setDownloadCustomCliTemplate(v: String) = edit { it[Keys.DL_CUSTOM_CLI_TEMPLATE] = v.trim() }
+    suspend fun setAppleMusicApiToken(v: String) = edit { it[Keys.API_APPLE_MUSIC_TOKEN] = v.trim() }
+    suspend fun setSpotifyClientId(v: String) = edit { it[Keys.API_SPOTIFY_CLIENT_ID] = v.trim() }
+    suspend fun setSpotifyAccessToken(v: String) = edit { it[Keys.API_SPOTIFY_ACCESS_TOKEN] = v.trim() }
+    suspend fun setYoutubeMusicEnabled(v: Boolean) = edit { it[Keys.API_YT_MUSIC_ENABLED] = v }
 
     // Privacy, Security & What's New
     suspend fun setAppLockEnabled(v: Boolean) = edit { it[Keys.APP_LOCK_ENABLED] = v }

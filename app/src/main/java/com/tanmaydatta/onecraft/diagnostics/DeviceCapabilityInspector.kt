@@ -243,7 +243,6 @@ object DeviceCapabilityInspector {
 
     fun isMedia3Av1DecoderPresent(): Boolean {
         val candidates = listOf(
-            "io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory",
             "androidx.media3.decoder.av1.Libdav1dVideoRenderer",
             "androidx.media3.decoder.av1.Libgav1VideoRenderer"
         )

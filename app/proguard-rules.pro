@@ -24,10 +24,8 @@
 -dontwarn com.tom_roush.pdfbox.**
 -dontwarn com.tom_roush.fontbox.**
 
-# AndroidX Media3 & NextLib FFmpeg renderers (Media3 ships consumer ProGuard rules)
+# AndroidX Media3 (ships consumer ProGuard rules)
 -dontwarn androidx.media3.decoder.**
--keep class io.github.anilbeesetti.nextlib.** { *; }
--dontwarn io.github.anilbeesetti.nextlib.**
 
 # Room Database, DAOs & Entities
 -keep class * extends androidx.room.RoomDatabase

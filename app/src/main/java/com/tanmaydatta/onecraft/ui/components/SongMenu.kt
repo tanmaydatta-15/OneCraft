@@ -104,6 +104,8 @@ class SongMenuActions(
     val dontPlayArtist: (Song) -> Unit = { LibraryStore.hideArtist(it) },
     /** Adds a song smart shuffle mixed in to the playlist the queue came from. */
     val keepInPlaylist: (Song, String) -> Unit = { s, id -> LibraryStore.addToPlaylist(id, s); com.tanmaydatta.onecraft.playback.SmartShuffle.keep(s.videoId) },
+    /** Opens the manual tag editor for a track. */
+    val editTags: ((Song) -> Unit)? = null,
 )
 
 val LocalSongMenu = staticCompositionLocalOf<SongMenuActions?> { null }
@@ -186,7 +188,9 @@ fun SongMenuSheet(
             QuickAction(if (isLiked) com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Favorite) else com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.FavoriteBorder), if (isLiked) "Liked" else "Like", active = isLiked, tint = tint) {
                 LibraryStore.setLiked(song, !isLiked)
             }
-            if (!local) {
+            val isOnlineHttp = song.playbackSourceId?.startsWith("http", ignoreCase = true) == true &&
+                !com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.isLocalOrDownloaded(song)
+            if (!local || isOnlineHttp) {
                 val (icon, label) = when (download?.state) {
                     DownloadState.DONE -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DeleteOutline) to "Remove"
                     DownloadState.QUEUED -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close) to when (Downloads.waitReason(context, download)) {
@@ -205,10 +209,15 @@ fun SongMenuSheet(
                     else -> null
                 }
                 QuickAction(icon, label, active = download?.state == DownloadState.DONE, tint = tint, progress = ring) {
-                    when (download?.state) {
-                        DownloadState.DONE, DownloadState.QUEUED, DownloadState.DOWNLOADING -> Downloads.remove(context, song.videoId)
-                        DownloadState.FAILED -> Downloads.retry(context, song.videoId)
-                        null -> { Downloads.enqueue(context, song); fromList?.keepPicked(listOf(song)) }
+                    if (local && isOnlineHttp) {
+                        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestDownload(song)
+                        close()
+                    } else {
+                        when (download?.state) {
+                            DownloadState.DONE, DownloadState.QUEUED, DownloadState.DOWNLOADING -> Downloads.remove(context, song.videoId)
+                            DownloadState.FAILED -> Downloads.retry(context, song.videoId)
+                            null -> { Downloads.enqueue(context, song); fromList?.keepPicked(listOf(song)) }
+                        }
                     }
                 }
             }
@@ -277,6 +286,21 @@ fun SongMenuSheet(
                 if (at >= SHARE_FROM_MIN_MS) MenuRow(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Share), com.tanmaydatta.onecraft.i18n.Tr.f("Share from {0}", com.tanmaydatta.onecraft.ui.formatTime(at))) {
                     com.tanmaydatta.onecraft.ui.share.ShareCard.share(context, song, at, length, fromHere = true)
                     close()
+                }
+            }
+            if (download?.state == DownloadState.DONE || local) {
+                MenuRow(
+                    com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Edit),
+                    "Edit tags",
+                    summary = "Title, artist, album, year, genre, cover art"
+                ) {
+                    close()
+                    val custom = actions?.editTags
+                    if (custom != null) {
+                        custom(song)
+                    } else {
+                        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestEditTags(song)
+                    }
                 }
             }
             if (download?.state == DownloadState.DONE || (local && Ringtones.canUse(song))) {

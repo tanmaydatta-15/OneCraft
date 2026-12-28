@@ -81,6 +81,17 @@ class PlaybackController(
     val playerOrNull: Player?
         get() = mediaController
 
+    val activePlayingUriString: String?
+        get() = if (_uiState.value.isPlaying || _uiState.value.isBuffering) {
+            _uiState.value.currentTrack?.uriString
+        } else null
+
+    init {
+        com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.activePlayingUriProvider = {
+            activePlayingUriString
+        }
+    }
+
     fun connect() {
         if (controllerFuture != null) return
         val sessionToken = SessionToken(context, ComponentName(context, OneCraftMediaSessionService::class.java))
@@ -117,7 +128,17 @@ class PlaybackController(
                         isBuffering = if (isPlaying) false else state.isBuffering
                     )
                 }
-                if (isPlaying) startProgressPolling() else stopProgressPolling()
+                if (isPlaying) {
+                    startProgressPolling()
+                } else {
+                    stopProgressPolling()
+                    scope.launch(Dispatchers.IO) {
+                        com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.flushAllPendingWritesExcept(
+                            context = context,
+                            activeUri = null
+                        )
+                    }
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -198,6 +219,13 @@ class PlaybackController(
                     } else {
                         controller.volume = 1.0f
                     }
+                }
+                // Flush deferred tag writes for any outgoing track that is no longer active
+                scope.launch(Dispatchers.IO) {
+                    com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.flushAllPendingWritesExcept(
+                        context = context,
+                        activeUri = track.uriString
+                    )
                 }
                 // Warm artwork cache in background ONLY for next session/neighbors without calling replaceMediaItem on active playback
                 prewarmNeighborArtwork(queue, resolvedIdx)
@@ -784,6 +812,7 @@ class PlaybackController(
 
     fun updateCurrentTrackMetadata(updated: MediaTrack) {
         artworkByteCache.remove(updated.id)
+        val previousTrack = _uiState.value.currentTrack?.takeIf { it.id == updated.id }
         _uiState.update { state ->
             val updatedQueue = state.queue.map { if (it.id == updated.id) updated else it }
             state.copy(
@@ -797,18 +826,15 @@ class PlaybackController(
             scope.launch {
                 val bytes = withContext(Dispatchers.IO) { loadArtworkBytes(updated) }
                 if (_uiState.value.queue.getOrNull(idx)?.id != updated.id) return@launch
-                val newItem = buildMediaItem(updated, bytes)
-                if (idx == controller.currentMediaItemIndex) {
-                    val savedPos = controller.currentPosition
-                    val wasPlaying = controller.isPlaying
-                    runCatching {
-                        controller.replaceMediaItem(idx, newItem)
-                        if (savedPos > 0L) controller.seekTo(savedPos)
-                        if (wasPlaying && !controller.isPlaying) controller.play()
-                    }
-                } else {
-                    runCatching { controller.replaceMediaItem(idx, newItem) }
+                val isCurrentItem = idx == controller.currentMediaItemIndex
+                val uriChanged = previousTrack != null && previousTrack.uriString != updated.uriString
+                val isActivelyStreaming = controller.isPlaying || controller.playbackState == Player.STATE_BUFFERING
+                // Never call replaceMediaItem on the actively playing item — it forces ExoPlayer to re-prepare and pause/replay.
+                if (isCurrentItem && (!uriChanged || isActivelyStreaming)) {
+                    return@launch
                 }
+                val newItem = buildMediaItem(updated, bytes)
+                runCatching { controller.replaceMediaItem(idx, newItem) }
             }
         }
     }
@@ -883,6 +909,13 @@ class PlaybackController(
 
     fun release() {
         stopProgressPolling()
+        scope.launch(Dispatchers.IO) {
+            com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.flushAllPendingWritesExcept(
+                context = context,
+                activeUri = null
+            )
+        }
+        com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.activePlayingUriProvider = null
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null

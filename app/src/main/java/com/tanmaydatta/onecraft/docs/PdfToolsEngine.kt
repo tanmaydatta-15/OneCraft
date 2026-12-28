@@ -557,14 +557,14 @@ object PdfToolsEngine {
         raw.map { ch -> if (ch.code in 32..126) ch else ' ' }.joinToString("")
 
     /**
-     * Proprietary ML Kit Text Recognition is excluded from this FOSS build.
+     * External text recognition SDK is not bundled in this build.
      */
     suspend fun recognizeBitmapText(bitmap: Bitmap): String = ""
 
     suspend fun runOcrOnPdfPages(context: Context, uri: Uri, maxPages: Int = 12): Result<String> =
         Result.failure(
             UnsupportedOperationException(
-                "Offline OCR (ML Kit) is not available in this FOSS build."
+                "Offline OCR is not bundled in this build."
             )
         )
 

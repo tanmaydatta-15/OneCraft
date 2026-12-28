@@ -153,8 +153,8 @@ enum class VideoResolutionPref(val label: String, val heightPx: Int) {
 }
 
 enum class AudioFormatPref(val label: String, val ext: String) {
-    NOT_SPECIFIED("Not specified (default)", "m4a"),
-    OPUS("Opus (libopus)", "opus"),
+    NOT_SPECIFIED("Not specified (Opus default)", "opus"),
+    OPUS("Opus (WebM / libopus)", "opus"),
     MP3("MP3 (libmp3lame)", "mp3"),
     M4A("M4A / AAC", "m4a"),
     FLAC("FLAC (Lossless)", "flac")
@@ -258,7 +258,7 @@ data class OneCraftSettings(
     val downloadVideoContainer: VideoContainerPref = VideoContainerPref.MP4,
     val preferredDownloadCodec: VideoCodecPreference = VideoCodecPreference.AUTO,
     val downloadVideoResolution: VideoResolutionPref = VideoResolutionPref.RES_1080P,
-    val downloadAudioFormat: AudioFormatPref = AudioFormatPref.NOT_SPECIFIED,
+    val downloadAudioFormat: AudioFormatPref = AudioFormatPref.OPUS,
     val preferredVideoFormat: PreferredVideoFormatPref = PreferredVideoFormatPref.QUALITY,
     val videoQualityLimit: VideoQualityLimitPref = VideoQualityLimitPref.BEST,
     val downloadAudioQuality: DownloadAudioQualityPref = DownloadAudioQualityPref.UNLIMITED,
@@ -325,10 +325,17 @@ data class OneCraftSettings(
     // Pro Download Controls
     val downloadIncognitoMode: Boolean = false,
     val downloadArchiveEnabled: Boolean = false,
-    val downloadConcurrentFragments: Int = 8,
+    val downloadConcurrentFragments: Int = 4,
+    val downloadChunkStreams: Int = 4,
     val downloadRateLimitKbps: Int = 0,
     val downloadForceIpv4: Boolean = false,
     val downloadCustomCliTemplate: String = "",
+
+    // Configurable Music Source APIs (stored locally in DataStore; no hardcoded secrets)
+    val appleMusicApiToken: String = "",
+    val spotifyClientId: String = "",
+    val spotifyAccessToken: String = "",
+    val youtubeMusicEnabled: Boolean = true,
 
     // Privacy, Security & What's New
     val appLockEnabled: Boolean = false,

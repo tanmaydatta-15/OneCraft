@@ -98,6 +98,36 @@ object OpenTuneBackendBridge {
         return outcome
     }
 
+    fun requestEditTags(song: Song): Boolean {
+        val vm = attachedViewModel ?: return false
+        val track = song.resolveTrack(vm.allTracks.value)
+            ?: vm.playbackState.value.currentTrack?.takeIf { it.id == song.videoId }
+            ?: return false
+        vm.openTagEditor(track)
+        return true
+    }
+
+    fun requestDownload(song: Song): Boolean {
+        val vm = attachedViewModel ?: return false
+        val candidateUrl = song.playbackSourceId?.takeIf { it.startsWith("http", ignoreCase = true) }
+            ?: if (com.tanmaydatta.onecraft.data.isYouTubeId(song.videoId)) {
+                "https://www.youtube.com/watch?v=${song.videoId}"
+            } else {
+                ""
+            }
+        if (candidateUrl.isNotBlank()) {
+            vm.openDownloadSheet(candidateUrl)
+        } else {
+            vm.openDownloadSheet("${song.title} ${song.artist}".trim())
+        }
+        return true
+    }
+
+    fun isLocalOrDownloaded(song: Song): Boolean {
+        val vm = attachedViewModel ?: return false
+        return song.resolveTrack(vm.allTracks.value) != null
+    }
+
     fun resolveActiveDecoderName(mimeType: String, codecHint: String): String = try {
         val targetMime = mimeType.takeIf { it.isNotBlank() } ?: when (codecHint.uppercase(Locale.US)) {
             "MP3" -> "audio/mpeg"
@@ -278,8 +308,8 @@ object OpenTuneBackendBridge {
                             audioOnly = true,
                             maxVideoHeightPx = 720,
                             preferredCodec = com.tanmaydatta.onecraft.data.local.VideoCodecPreference.AUTO,
-                            preferredContainer = com.tanmaydatta.onecraft.data.model.VideoContainerOption.MP4,
-                            preferredAudioFormat = com.tanmaydatta.onecraft.data.local.AudioFormatPref.M4A,
+                            preferredContainer = com.tanmaydatta.onecraft.data.model.VideoContainerOption.WEBM,
+                            preferredAudioFormat = com.tanmaydatta.onecraft.data.local.AudioFormatPref.OPUS,
                             includeSubtitles = false,
                         ).getOrNull()
                         extracted?.audioUrl ?: extracted?.muxedFallbackUrl
@@ -442,7 +472,7 @@ object OpenTuneBackendBridge {
         )
     }
 
-    private fun searchTracks(query: String, filter: SearchFilter, tracks: List<MediaTrack>): List<SearchResult> {
+    private suspend fun searchTracks(query: String, filter: SearchFilter, tracks: List<MediaTrack>): List<SearchResult> {
         val q = query.trim().lowercase(Locale.US)
         if (q.isEmpty()) return emptyList()
         val matched = tracks.filter {
@@ -485,6 +515,36 @@ object OpenTuneBackendBridge {
                 matched.forEachIndexed { idx, track ->
                     val song = track.toOpenTuneSong()
                     out += if (idx == 0) SearchResult.TopTrack(song) else SearchResult.Track(song)
+                }
+                val s = attachedViewModel?.settings?.value
+                val online = runCatching {
+                    com.tanmaydatta.onecraft.data.sources.MusicSourceApis.searchAll(
+                        query = query.trim(),
+                        config = com.tanmaydatta.onecraft.data.sources.MusicApiConfig(
+                            appleMusicToken = s?.appleMusicApiToken.orEmpty(),
+                            spotifyClientId = s?.spotifyClientId.orEmpty(),
+                            spotifyAccessToken = s?.spotifyAccessToken.orEmpty(),
+                            youtubeMusicEnabled = s?.youtubeMusicEnabled ?: true,
+                        ),
+                        limitPerSource = 5,
+                    )
+                }.getOrDefault(emptyList())
+                val localKeys = tracks.map { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }.toSet()
+                online.forEach { item ->
+                    val key = "${item.title.lowercase(Locale.US)}|${item.artist.lowercase(Locale.US)}"
+                    if (key !in localKeys) {
+                        val onlineSong = Song(
+                            videoId = item.id.removePrefix("yt:").removePrefix("am:").removePrefix("sp:"),
+                            title = item.title,
+                            artist = "${item.artist} · ${item.source.label}",
+                            thumbnailUrl = item.artworkUrl,
+                            durationText = formatDuration(item.durationMs),
+                            albumName = item.album.ifBlank { null },
+                            isVideo = item.isVideo,
+                            playbackSourceId = item.sourceUrl,
+                        )
+                        out += SearchResult.Track(onlineSong)
+                    }
                 }
             }
         }

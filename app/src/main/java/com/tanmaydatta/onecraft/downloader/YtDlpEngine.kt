@@ -9,15 +9,8 @@ import com.tanmaydatta.onecraft.data.model.DownloadFormatPreset
 import com.tanmaydatta.onecraft.data.model.DownloadStage
 import com.tanmaydatta.onecraft.data.model.Mp3BitrateOption
 import com.tanmaydatta.onecraft.data.model.VideoContainerOption
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.File
 
 data class YtDlpOutput(
@@ -58,6 +51,11 @@ data class TransferProgress(
     val statusMessage: String? = null
 )
 
+/**
+ * Slim-build shim retaining pure selector/formatting helpers after removing the bundled
+ * yt-dlp / Python / FFmpeg native libraries. Stream extraction and downloads run through
+ * [NewPipeEngine] and [ChunkedDownloadEngine].
+ */
 class YtDlpEngine(private val context: Context) {
 
     companion object {
@@ -66,33 +64,16 @@ class YtDlpEngine(private val context: Context) {
         const val DEFAULT_UPDATE_TIMEOUT_MS = 45_000L
         const val DEFAULT_COMPANION_TIMEOUT_MS = 90_000L
 
-        private val SPEED_REGEX = Regex("""at\s+([0-9.]+[KMG]i?B/s)""", RegexOption.IGNORE_CASE)
-        private val PERCENT_REGEX = Regex("""(\d{1,3}(?:\.\d+)?)%""")
-        private val ETA_REGEX = Regex("""ETA\s+(\d{2}:\d{2}(?::\d{2})?)""", RegexOption.IGNORE_CASE)
-
-        private val globalInitMutex = Mutex()
-
-        @Volatile
-        private var globalYtDlpReady = false
+        private const val SLIM_BUILD_MESSAGE =
+            "yt-dlp runtime is not bundled in this slim build — using NewPipe Extractor & direct chunked downloads."
 
         @Volatile
         var lastInitError: String? = null
             private set
 
         suspend fun ensureGlobalInitialized(context: Context): Result<Boolean> = withContext(Dispatchers.IO) {
-            if (globalYtDlpReady) return@withContext Result.success(true)
-            globalInitMutex.withLock {
-                if (globalYtDlpReady) return@withContext Result.success(true)
-                runCatching {
-                    YoutubeDL.getInstance().init(context.applicationContext)
-                    globalYtDlpReady = true
-                    lastInitError = null
-                    true
-                }.onFailure { err ->
-                    val root = generateSequence(err) { it.cause }.lastOrNull() ?: err
-                    lastInitError = "${root.javaClass.simpleName}: ${root.message ?: "yt-dlp init failed"}"
-                }
-            }
+            lastInitError = SLIM_BUILD_MESSAGE
+            Result.failure(UnsupportedOperationException(SLIM_BUILD_MESSAGE))
         }
 
         internal fun tokenizeCommandFlags(raw: String): List<String> {
@@ -166,12 +147,6 @@ class YtDlpEngine(private val context: Context) {
             }
         }
 
-        /**
-         * Builds a comma-separated yt-dlp selector (`videoOnly,audioOnly`) so yt-dlp downloads both
-         * streams independently into the working directory without requiring its own bundled ffmpeg,
-         * allowing FFmpegKitEngine.muxStreams() to map `-map 0:v:0 -map 1:a:0` and stream-copy
-         * H.265 + Opus into `.mkv` (or encode AAC for `.mp4`).
-         */
         internal fun buildSeparateVideoAudioSelector(
             maxVideoHeightPx: Int,
             preferredVideoFormat: PreferredVideoFormatPref,
@@ -219,57 +194,24 @@ class YtDlpEngine(private val context: Context) {
 
     private val appContext = context.applicationContext
 
-    @Volatile
-    private var autoUpdatedOnce = false
-
     suspend fun ensureInitialized(): Result<Boolean> = ensureGlobalInitialized(appContext)
 
     fun isFfmpegAvailable(): Boolean = true
 
     suspend fun getVersionLabel(): String = withContext(Dispatchers.IO) {
-        ensureInitialized()
-        val ytVer = runCatching { YoutubeDL.getInstance().version(appContext) }.getOrNull()
-        val ffLabel = "Media3 + FFmpeg"
-        if (!ytVer.isNullOrBlank()) {
-            "NewPipe + yt-dlp $ytVer • $ffLabel"
-        } else {
-            "NewPipe + yt-dlp • $ffLabel"
-        }
+        "NewPipe Extractor + Media3 (Slim Build)"
     }
 
     suspend fun updateYtDlp(
         channel: YtDlpChannelPref = YtDlpChannelPref.STABLE
     ): Result<String> = withContext(Dispatchers.IO) {
-        val initRes = ensureInitialized()
-        if (initRes.isFailure) {
-            return@withContext Result.failure(
-                initRes.exceptionOrNull() ?: IllegalStateException("yt-dlp unavailable in this environment")
-            )
-        }
-        runCatching {
-            val dlChannel = when (channel) {
-                YtDlpChannelPref.STABLE -> YoutubeDL.UpdateChannel._STABLE
-                YtDlpChannelPref.NIGHTLY -> YoutubeDL.UpdateChannel._NIGHTLY
-            }
-            val status = YoutubeDL.getInstance().updateYoutubeDL(appContext, dlChannel)
-            val ver = runCatching { YoutubeDL.getInstance().version(appContext) }.getOrNull()
-            when (status?.name) {
-                "DONE" -> "Updated yt-dlp (${channel.label})${ver?.let { " to $it" } ?: ""}"
-                "ALREADY_UP_TO_DATE" -> "yt-dlp (${channel.label}) is up to date${ver?.let { " ($it)" } ?: ""}"
-                else -> "yt-dlp check complete${ver?.let { " ($it)" } ?: ""}"
-            }
-        }
+        Result.failure(UnsupportedOperationException(SLIM_BUILD_MESSAGE))
     }
 
     fun cancel(processId: String) {
-        runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
+        // No bundled yt-dlp subprocess to terminate in slim build.
     }
 
-    /**
-     * Resolves direct CDN media URLs + HTTP headers via yt-dlp without downloading through Python,
-     * allowing HybridExtractionRouter to pull the streams at full speed via 8x parallel OkHttp Range workers
-     * and mux/convert them natively with FFmpegKit full-gpl.
-     */
     suspend fun extractDirectStreams(
         url: String,
         preset: DownloadFormatPreset,
@@ -280,173 +222,11 @@ class YtDlpEngine(private val context: Context) {
         audioFormat: AudioFormatPref,
         timeoutMs: Long = DEFAULT_EXTRACT_TIMEOUT_MS
     ): Result<YtDlpDirectStreams> = withContext(Dispatchers.IO) {
-        val initRes = ensureInitialized()
-        if (initRes.isFailure) {
-            return@withContext Result.failure(
-                initRes.exceptionOrNull() ?: IllegalStateException("yt-dlp initialization failed")
+        Result.failure(
+            UnsupportedOperationException(
+                "yt-dlp is not bundled in this slim build — use direct links or NewPipe-supported sites (YouTube, YT Music, SoundCloud, Bandcamp)."
             )
-        }
-
-        try {
-            val streams = withTimeout(timeoutMs) {
-                val request = YoutubeDLRequest(url)
-                request.addOption("--no-playlist")
-                request.addOption("--no-check-formats")
-                request.addOption("--socket-timeout", "10")
-                val selector = buildFormatSelector(
-                    preset = preset,
-                    maxVideoHeightPx = maxVideoHeightPx,
-                    preferredVideoFormat = preferredVideoFormat,
-                    preferredCodec = preferredCodec,
-                    container = videoContainer,
-                    audioFormat = audioFormat
-                )
-                request.addOption("-f", selector)
-                if (preset.isVideo) {
-                    preferredCodec.ytDlpSortCodec?.let { sortCodec ->
-                        request.addOption("-S", "vcodec:$sortCodec,res:${maxVideoHeightPx.coerceAtLeast(360)}")
-                    }
-                }
-
-                val info = YoutubeDL.getInstance().getInfo(request)
-            val baseHeaders = info.httpHeaders?.filterValues { it.isNotBlank() }.orEmpty()
-            val requested = info.requestedFormats.orEmpty()
-
-            fun isDirectHttpMedia(streamUrl: String?): Boolean {
-                if (streamUrl.isNullOrBlank()) return false
-                val lower = streamUrl.lowercase()
-                if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
-                if (lower.contains(".m3u8") || lower.contains(".mpd") || lower.contains("manifest")) return false
-                return true
-            }
-
-            var videoUrl: String? = null
-            var videoExt: String? = null
-            var videoHeaders: Map<String, String> = baseHeaders
-            var videoCodecBadge: String? = null
-            var videoHasEmbeddedAudio = false
-            var audioUrl: String? = null
-            var audioExt: String? = null
-            var audioHeaders: Map<String, String> = baseHeaders
-            var audioCodecBadge: String? = null
-
-            if (requested.isNotEmpty()) {
-                requested.forEachIndexed { idx, fmt ->
-                    val fmtUrl = fmt.url
-                    if (!isDirectHttpMedia(fmtUrl)) return@forEachIndexed
-                    val vcodec = fmt.vcodec.orEmpty().lowercase()
-                    val acodec = fmt.acodec.orEmpty().lowercase()
-                    val hdrs = fmt.httpHeaders?.filterValues { it.isNotBlank() }?.ifEmpty { baseHeaders } ?: baseHeaders
-                    val explicitVideo = vcodec.isNotBlank() && vcodec != "none"
-                    val explicitAudio = acodec.isNotBlank() && acodec != "none"
-                    val isVideoCandidate = explicitVideo || (!explicitAudio && idx == 0 && preset.isVideo)
-                    val isAudioCandidate = (!explicitVideo && explicitAudio) ||
-                        (explicitAudio && videoUrl != null) ||
-                        (requested.size >= 2 && idx == 1 && !explicitVideo)
-                    if (isVideoCandidate && videoUrl == null) {
-                        videoUrl = fmtUrl
-                        videoExt = fmt.ext?.lowercase()?.ifBlank { "mp4" }
-                        videoHeaders = hdrs
-                        videoCodecBadge = if (explicitVideo) {
-                            com.tanmaydatta.onecraft.converter.FfmpegKitEngine.normalizeCodecBadge(vcodec)
-                        } else null
-                        videoHasEmbeddedAudio = explicitAudio
-                        if (explicitAudio && audioCodecBadge == null) {
-                            audioCodecBadge = com.tanmaydatta.onecraft.converter.FfmpegKitEngine.normalizeCodecBadge(acodec)
-                        }
-                    } else if (isAudioCandidate && audioUrl == null) {
-                        audioUrl = fmtUrl
-                        audioExt = fmt.ext?.lowercase()?.ifBlank { "m4a" }
-                        audioHeaders = hdrs
-                        audioCodecBadge = if (explicitAudio) {
-                            com.tanmaydatta.onecraft.converter.FfmpegKitEngine.normalizeCodecBadge(acodec)
-                        } else if (audioExt == "opus") {
-                            "OPUS"
-                        } else null
-                    }
-                }
-            } else if (isDirectHttpMedia(info.url)) {
-                if (preset.isVideo) {
-                    videoUrl = info.url
-                    videoExt = info.ext?.lowercase()?.ifBlank { "mp4" }
-                    videoHeaders = baseHeaders
-                    videoHasEmbeddedAudio = true
-                } else {
-                    audioUrl = info.url
-                    audioExt = info.ext?.lowercase()?.ifBlank { "m4a" }
-                    audioHeaders = baseHeaders
-                }
-            }
-
-            // If we picked a video-only DASH stream without a companion audio URL, look up best direct audio in info.formats
-            if (preset.isVideo && videoUrl != null && audioUrl == null && !videoHasEmbeddedAudio) {
-                val allFormats = info.formats.orEmpty()
-                val directAudios = allFormats.filter { fmt ->
-                    val vc = fmt.vcodec.orEmpty().lowercase()
-                    val ac = fmt.acodec.orEmpty().lowercase()
-                    (vc.isBlank() || vc == "none") &&
-                        ac.isNotBlank() && ac != "none" &&
-                        isDirectHttpMedia(fmt.url)
-                }
-                val preferOpus = videoContainer != VideoContainerOption.MP4 ||
-                    audioFormat == AudioFormatPref.OPUS ||
-                    (videoCodecBadge == "HEVC" && audioFormat != AudioFormatPref.M4A)
-                val preferredAudio = if (preferOpus) {
-                    directAudios.filter {
-                        it.acodec.orEmpty().lowercase().contains("opus")
-                    }.ifEmpty { directAudios }
-                } else {
-                    directAudios.filter {
-                        val ac = it.acodec.orEmpty().lowercase()
-                        val ex = it.ext.orEmpty().lowercase()
-                        ac.contains("mp4a") || ac.contains("aac") || ex == "m4a"
-                    }.ifEmpty { directAudios }
-                }.maxByOrNull { it.tbr }
-
-                if (preferredAudio != null) {
-                    audioUrl = preferredAudio.url
-                    audioExt = preferredAudio.ext?.lowercase()?.ifBlank { "m4a" }
-                    audioHeaders = preferredAudio.httpHeaders?.filterValues { it.isNotBlank() }?.ifEmpty { baseHeaders }
-                        ?: baseHeaders
-                    val ac = preferredAudio.acodec.orEmpty().lowercase()
-                    if (ac.isNotBlank() && ac != "none") {
-                        audioCodecBadge = com.tanmaydatta.onecraft.converter.FfmpegKitEngine.normalizeCodecBadge(ac)
-                    }
-                } else {
-                    error("Video-only stream has no direct companion audio stream")
-                }
-            }
-
-            if (preset.isVideo && videoUrl == null) {
-                error("No direct downloadable video stream returned by yt-dlp")
-            }
-            if (!preset.isVideo && audioUrl == null && videoUrl == null) {
-                error("No direct downloadable audio stream returned by yt-dlp")
-            }
-
-            YtDlpDirectStreams(
-                title = info.title?.trim()?.takeIf { it.isNotBlank() },
-                artist = info.uploader?.trim()?.takeIf { it.isNotBlank() } ?: inferSiteLabel(url),
-                durationSec = info.duration.toLong().coerceAtLeast(0L),
-                videoUrl = videoUrl,
-                videoExtension = videoExt,
-                videoHeaders = videoHeaders,
-                videoCodecBadge = videoCodecBadge,
-                audioUrl = audioUrl ?: if (!preset.isVideo) videoUrl else null,
-                audioExtension = audioExt ?: if (!preset.isVideo) videoExt else null,
-                audioHeaders = audioHeaders,
-                audioCodecBadge = audioCodecBadge,
-                thumbnailUrl = info.thumbnail?.takeIf { it.isNotBlank() }
-            )
-            }
-            Result.success(streams)
-        } catch (_: TimeoutCancellationException) {
-            Result.failure(IllegalStateException("yt-dlp stream resolution timed out after ${timeoutMs / 1000L}s"))
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            Result.failure(t)
-        }
+        )
     }
 
     suspend fun downloadMedia(
@@ -467,434 +247,6 @@ class YtDlpEngine(private val context: Context) {
         customCommandFlags: String?,
         onProgress: (TransferProgress) -> Unit
     ): Result<YtDlpOutput> = withContext(Dispatchers.IO) {
-        val initRes = ensureInitialized()
-        if (initRes.isFailure) {
-            return@withContext Result.failure(
-                initRes.exceptionOrNull() ?: IllegalStateException("yt-dlp initialization failed")
-            )
-        }
-
-        if (!workDir.exists()) workDir.mkdirs()
-
-        val firstAttempt = executeRequest(
-            processId = processId,
-            url = url,
-            workDir = workDir,
-            preset = preset,
-            maxVideoHeightPx = maxVideoHeightPx,
-            preferredVideoFormat = preferredVideoFormat,
-            preferredCodec = preferredCodec,
-            videoContainer = videoContainer,
-            audioFormat = audioFormat,
-            mp3Bitrate = mp3Bitrate,
-            embedMetadata = embedMetadata,
-            embedSubtitles = embedSubtitles,
-            saveThumbnail = saveThumbnail,
-            restrictFilenames = restrictFilenames,
-            customCommandFlags = customCommandFlags,
-            extraPlayerClients = null,
-            onProgress = onProgress
-        )
-
-        if (firstAttempt.isSuccess) return@withContext firstAttempt
-
-        val errMsg = firstAttempt.exceptionOrNull()?.message.orEmpty()
-        val isExtractorOr403 = errMsg.contains("403", ignoreCase = true) ||
-            errMsg.contains("Signature", ignoreCase = true) ||
-            errMsg.contains("nsig", ignoreCase = true) ||
-            errMsg.contains("Unable to extract", ignoreCase = true) ||
-            errMsg.contains("Sign in", ignoreCase = true)
-
-        if (isExtractorOr403) {
-            if (!autoUpdatedOnce) {
-                autoUpdatedOnce = true
-                onProgress(
-                    TransferProgress(
-                        fraction = 0.05f,
-                        speedLabel = "Updating yt-dlp",
-                        stage = DownloadStage.RESOLVING,
-                        statusMessage = "Updating extractor component…"
-                    )
-                )
-                try {
-                    kotlinx.coroutines.withTimeoutOrNull(DEFAULT_UPDATE_TIMEOUT_MS) {
-                        YoutubeDL.getInstance().updateYoutubeDL(appContext, YoutubeDL.UpdateChannel._STABLE)
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (_: Throwable) {
-                }
-            }
-            workDir.listFiles()?.forEach { runCatching { it.delete() } }
-            val retryAttempt = executeRequest(
-                processId = "${processId}_r2",
-                url = url,
-                workDir = workDir,
-                preset = preset,
-                maxVideoHeightPx = maxVideoHeightPx,
-                preferredVideoFormat = preferredVideoFormat,
-                preferredCodec = preferredCodec,
-                videoContainer = videoContainer,
-                audioFormat = audioFormat,
-                mp3Bitrate = mp3Bitrate,
-                embedMetadata = embedMetadata,
-                embedSubtitles = embedSubtitles,
-                saveThumbnail = saveThumbnail,
-                restrictFilenames = restrictFilenames,
-                customCommandFlags = customCommandFlags,
-                extraPlayerClients = "youtube:player_client=android_vr,tv,web_embedded",
-                onProgress = onProgress
-            )
-            if (retryAttempt.isSuccess) return@withContext retryAttempt
-        }
-
-        firstAttempt
-    }
-
-    private suspend fun executeRequest(
-        processId: String,
-        url: String,
-        workDir: File,
-        preset: DownloadFormatPreset,
-        maxVideoHeightPx: Int,
-        preferredVideoFormat: PreferredVideoFormatPref,
-        preferredCodec: VideoCodecPreference,
-        videoContainer: VideoContainerOption,
-        audioFormat: AudioFormatPref,
-        mp3Bitrate: Mp3BitrateOption,
-        embedMetadata: Boolean,
-        embedSubtitles: Boolean,
-        saveThumbnail: Boolean,
-        restrictFilenames: Boolean,
-        customCommandFlags: String?,
-        extraPlayerClients: String?,
-        onProgress: (TransferProgress) -> Unit
-    ): Result<YtDlpOutput> {
-        return try {
-            val hasCustomCommands = !customCommandFlags.isNullOrBlank()
-            val height = maxVideoHeightPx.coerceAtLeast(360)
-
-            fun buildBaseRequest(selector: String?): YoutubeDLRequest {
-                val request = YoutubeDLRequest(url)
-                if (hasCustomCommands) {
-                    val tokens = tokenizeCommandFlags(customCommandFlags!!)
-                    var i = 0
-                    var hasOutputTemplate = false
-                    while (i < tokens.size) {
-                        val tok = tokens[i]
-                        if (tok == "-o" || tok == "--output") hasOutputTemplate = true
-                        if (tok.startsWith("-") && i + 1 < tokens.size && !tokens[i + 1].startsWith("-")) {
-                            request.addOption(tok, tokens[i + 1])
-                            i += 2
-                        } else {
-                            request.addOption(tok)
-                            i += 1
-                        }
-                    }
-                    if (!hasOutputTemplate) {
-                        request.addOption("-o", "${workDir.absolutePath}/%(title).80s.f%(format_id)s.%(ext)s")
-                    }
-                    request.addOption("--print-to-file", "after_move:%(channel,uploader)s\t%(title)s")
-                    request.addOption("${workDir.absolutePath}/onecraft_meta.txt")
-                } else {
-                    request.addOption("-o", "${workDir.absolutePath}/%(title).80s.f%(format_id)s.%(ext)s")
-                    request.addOption("--print-to-file", "%(channel,uploader)s\t%(title)s")
-                    request.addOption("${workDir.absolutePath}/onecraft_meta.txt")
-                    request.addOption("--no-mtime")
-                    request.addOption("--no-playlist")
-                    request.addOption("--continue")
-                    request.addOption("--no-check-formats")
-                    request.addOption("--concurrent-fragments", "8")
-                    request.addOption("--http-chunk-size", "4M")
-                    request.addOption("--buffer-size", "128K")
-                    request.addOption("--socket-timeout", "12")
-                    request.addOption("--retries", "3")
-                    request.addOption("--fragment-retries", "3")
-                    request.addOption("--skip-unavailable-fragments")
-
-                    if (restrictFilenames) {
-                        request.addOption("--restrict-filenames")
-                    }
-
-                    if (!selector.isNullOrBlank()) {
-                        request.addOption("-f", selector)
-                    }
-                    if (preset.isVideo) {
-                        preferredCodec.ytDlpSortCodec?.let { sortCodec ->
-                            request.addOption("-S", "vcodec:$sortCodec,res:${height}")
-                        }
-                    }
-                    if (embedSubtitles) {
-                        request.addOption("--write-subs")
-                    }
-                    if (embedMetadata) {
-                        request.addOption("--embed-metadata")
-                        request.addOption("--parse-metadata", "channel:%(meta_artist)s")
-                    }
-                    if (preset.isVideo) {
-                        val mergeFormat = if (videoContainer == VideoContainerOption.MKV) "mkv" else "mp4"
-                        request.addOption("--merge-output-format", mergeFormat)
-                        if (saveThumbnail && mergeFormat in SUPPORTED_EMBED_THUMB_CONTAINERS) {
-                            request.addOption("--embed-thumbnail")
-                            request.addOption("--convert-thumbnails", "jpg")
-                        }
-                    } else if (saveThumbnail) {
-                        // Let JAudioTagger embed audio cover art to avoid yt-dlp crashing on .webm/.mka containers.
-                        request.addOption("--write-thumbnail")
-                        request.addOption("--convert-thumbnails", "jpg")
-                    }
-                }
-
-                if (!extraPlayerClients.isNullOrBlank()) {
-                    request.addOption("--extractor-args", extraPlayerClients)
-                }
-                return request
-            }
-
-            suspend fun runYtDlp(
-                req: YoutubeDLRequest,
-                procId: String,
-                progressOffset: Float = 0f,
-                progressScale: Float = 0.85f,
-                timeoutMs: Long = DEFAULT_DOWNLOAD_TIMEOUT_MS
-            ) {
-                var lastEmittedFraction = (progressOffset + 0.04f).coerceIn(0.04f, 0.94f)
-                onProgress(
-                    TransferProgress(
-                        fraction = lastEmittedFraction,
-                        speedLabel = "Connecting",
-                        etaLabel = null,
-                        stage = DownloadStage.RESOLVING,
-                        statusMessage = "Connecting with yt-dlp…"
-                    )
-                )
-                try {
-                    withTimeout(timeoutMs) {
-                        YoutubeDL.getInstance().execute(req, procId) { progress, etaInSeconds, line ->
-                            val speed = line?.let { SPEED_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                            val parsedPct = when {
-                                progress >= 0f -> progress
-                                line != null -> PERCENT_REGEX.find(line)?.groupValues?.getOrNull(1)?.toFloatOrNull() ?: -1f
-                                else -> -1f
-                            }
-                            val eta = formatEtaSeconds(etaInSeconds)
-                                ?: line?.let { ETA_REGEX.find(it)?.groupValues?.getOrNull(1) }
-                            if (parsedPct >= 0f) {
-                                val mapped = (progressOffset + (parsedPct / 100f) * progressScale).coerceIn(0.04f, 0.96f)
-                                if (mapped >= lastEmittedFraction || !speed.isNullOrBlank()) {
-                                    lastEmittedFraction = maxOf(lastEmittedFraction, mapped)
-                                    onProgress(
-                                        TransferProgress(
-                                            fraction = lastEmittedFraction,
-                                            speedLabel = speed,
-                                            etaLabel = eta,
-                                            stage = DownloadStage.DOWNLOADING,
-                                            statusMessage = speed?.let { "Downloading at $it" } ?: "Downloading via yt-dlp…"
-                                        )
-                                    )
-                                }
-                            } else if (!speed.isNullOrBlank()) {
-                                onProgress(
-                                    TransferProgress(
-                                        fraction = lastEmittedFraction,
-                                        speedLabel = speed,
-                                        etaLabel = eta,
-                                        stage = DownloadStage.DOWNLOADING,
-                                        statusMessage = "Downloading at $speed"
-                                    )
-                                )
-                            }
-                        }
-                    }
-                } catch (_: TimeoutCancellationException) {
-                    cancel(procId)
-                    throw IllegalStateException("yt-dlp timed out after ${timeoutMs / 1000L}s")
-                } catch (ce: CancellationException) {
-                    cancel(procId)
-                    throw ce
-                } catch (ex: Throwable) {
-                    val msg = ex.message.orEmpty()
-                    val isThumbEmbedError = msg.contains("Supported filetypes for thumbnail embedding", ignoreCase = true)
-                    val ignored = setOf("part", "ytdl", "tmp", "jpg", "jpeg", "png", "webp", "vtt", "srt", "ass", "json", "txt")
-                    val existingMedia = workDir.listFiles()?.any {
-                        it.isFile && it.length() > 512L && it.extension.lowercase() !in ignored
-                    } == true
-                    if (isThumbEmbedError && existingMedia) {
-                        android.util.Log.w("YtDlpEngine", "Ignoring non-fatal thumbnail embedding error; media file already saved: $msg")
-                    } else {
-                        throw ex
-                    }
-                }
-            }
-
-            if (hasCustomCommands) {
-                runYtDlp(buildBaseRequest(null), processId)
-            } else if (!preset.isVideo) {
-                val audioSelector = buildFormatSelector(
-                    preset = preset,
-                    maxVideoHeightPx = maxVideoHeightPx,
-                    preferredVideoFormat = preferredVideoFormat,
-                    preferredCodec = preferredCodec,
-                    container = videoContainer,
-                    audioFormat = audioFormat
-                )
-                runYtDlp(buildBaseRequest(audioSelector), processId)
-            } else {
-                // First try downloading separate video-only + audio-only streams for FFmpegKit muxing
-                val separateSelector = buildSeparateVideoAudioSelector(
-                    maxVideoHeightPx = maxVideoHeightPx,
-                    preferredVideoFormat = preferredVideoFormat,
-                    preferredCodec = preferredCodec,
-                    container = videoContainer,
-                    audioFormat = audioFormat
-                )
-                val separateRes = runCatching {
-                    runYtDlp(buildBaseRequest(separateSelector), processId, progressOffset = 0f, progressScale = 0.80f)
-                }
-                if (separateRes.isFailure) {
-                    // Only clean partials if not externally paused/stopped (allow --continue resume when paused)
-                    val err = separateRes.exceptionOrNull()?.message.orEmpty()
-                    if (!err.contains("Paused", ignoreCase = true) && !err.contains("Cancelled", ignoreCase = true)) {
-                        workDir.listFiles()?.forEach { runCatching { it.delete() } }
-                        val muxedSelector = "b[height<=${height}][ext=mp4]/b[height<=${height}]/best"
-                        runYtDlp(buildBaseRequest(muxedSelector), "${processId}_mux", progressOffset = 0f, progressScale = 0.85f)
-                    } else {
-                        throw separateRes.exceptionOrNull()!!
-                    }
-                }
-            }
-
-            val ignoredExts = setOf("part", "ytdl", "tmp", "jpg", "jpeg", "png", "webp", "vtt", "srt", "ass", "json")
-            val mediaFiles = workDir.listFiles()
-                ?.filter { it.isFile && it.length() > 512L && it.extension.lowercase() !in ignoredExts }
-                .orEmpty()
-                .sortedByDescending { it.length() }
-
-            if (mediaFiles.isEmpty()) {
-                error("yt-dlp finished without writing an output media file")
-            }
-
-            val subtitleFile = workDir.listFiles()
-                ?.firstOrNull { it.isFile && it.length() > 0L && it.extension.lowercase() in setOf("vtt", "srt") }
-            val thumbnailFile = workDir.listFiles()
-                ?.filter { it.isFile && it.length() > 512L && it.extension.lowercase() in setOf("jpg", "jpeg", "png", "webp") }
-                ?.maxByOrNull { it.length() }
-
-            var videoFile: File = mediaFiles.first()
-            var audioFile: File? = null
-
-            if (preset.isVideo && mediaFiles.size >= 2) {
-                val probed = mediaFiles.map { f -> f to com.tanmaydatta.onecraft.converter.FfmpegKitEngine.probeMedia(f) }
-                val audioOnlyExts = setOf("m4a", "opus", "ogg", "mp3", "aac", "flac", "wav")
-                val detectedVideo = probed.firstOrNull { (_, p) -> p.videoCodecBadge != null && p.audioCodecBadge == null }?.first
-                    ?: probed.firstOrNull { (_, p) -> p.videoCodecBadge != null }?.first
-                    ?: mediaFiles.firstOrNull { it.extension.lowercase() !in audioOnlyExts }
-                    ?: mediaFiles.first()
-                val detectedAudio = probed.firstOrNull { (f, p) -> f != detectedVideo && p.audioCodecBadge != null && p.videoCodecBadge == null }?.first
-                    ?: probed.firstOrNull { (f, p) -> f != detectedVideo && p.audioCodecBadge != null }?.first
-                    ?: mediaFiles.firstOrNull { it != detectedVideo && it.extension.lowercase() in audioOnlyExts }
-                    ?: mediaFiles.firstOrNull { it != detectedVideo }
-                videoFile = detectedVideo
-                audioFile = detectedAudio
-            } else if (preset.isVideo && !hasCustomCommands && mediaFiles.size == 1) {
-                // Verify the single downloaded video file actually contains an audio track; if not, fetch companion audio
-                val probe = com.tanmaydatta.onecraft.converter.FfmpegKitEngine.probeMedia(videoFile)
-                if (probe.videoCodecBadge != null && probe.audioCodecBadge == null) {
-                    val audioDir = File(workDir, "audio_companion").apply { mkdirs() }
-                    val preferOpus = videoContainer != VideoContainerOption.MP4 ||
-                        audioFormat == AudioFormatPref.OPUS ||
-                        (preferredCodec == VideoCodecPreference.HEVC && audioFormat != AudioFormatPref.M4A)
-                    val companionAudioSel = if (preferOpus) {
-                        "ba[acodec^=opus]/ba/bestaudio"
-                    } else {
-                        "ba[acodec^=mp4a]/ba[ext=m4a]/ba/bestaudio"
-                    }
-                    val audioReq = YoutubeDLRequest(url).apply {
-                        addOption("-o", "${audioDir.absolutePath}/audio.f%(format_id)s.%(ext)s")
-                        addOption("--no-mtime")
-                        addOption("--no-playlist")
-                        addOption("--no-part")
-                        addOption("--no-check-formats")
-                        addOption("--socket-timeout", "12")
-                        addOption("--retries", "3")
-                        addOption("--fragment-retries", "3")
-                        addOption("-f", companionAudioSel)
-                        if (!extraPlayerClients.isNullOrBlank()) {
-                            addOption("--extractor-args", extraPlayerClients)
-                        }
-                    }
-                    try {
-                        runYtDlp(
-                            audioReq,
-                            "${processId}_aud",
-                            progressOffset = 0.72f,
-                            progressScale = 0.12f,
-                            timeoutMs = DEFAULT_COMPANION_TIMEOUT_MS
-                        )
-                        audioFile = audioDir.listFiles()
-                            ?.filter { it.isFile && it.length() > 512L && it.extension.lowercase() !in ignoredExts }
-                            ?.maxByOrNull { it.length() }
-                    } catch (ce: CancellationException) {
-                        cancel("${processId}_aud")
-                        throw ce
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-
-            val metaLines = runCatching {
-                File(workDir, "onecraft_meta.txt").takeIf { it.exists() }?.readLines()?.firstOrNull { it.isNotBlank() }
-            }.getOrNull()
-            val metaParts = metaLines?.split('\t')
-            val capturedChannel = metaParts?.getOrNull(0)?.trim()?.takeIf { it.isNotBlank() && !it.equals("NA", true) }
-            val capturedTitle = metaParts?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() && !it.equals("NA", true) }
-
-            val ext = videoFile.extension.lowercase().ifBlank {
-                if (preset.isVideo) videoContainer.ext else "m4a"
-            }
-            val inferredTitle = capturedTitle ?: videoFile.nameWithoutExtension
-                .replace(Regex("\\.f[A-Za-z0-9_-]+$"), "")
-                .replace('_', ' ')
-                .trim()
-                .takeIf { it.isNotBlank() }
-
-            val isOutVideo = ext in setOf("mp4", "mkv", "webm", "mov", "avi")
-            Result.success(
-                YtDlpOutput(
-                    file = videoFile,
-                    title = inferredTitle,
-                    artist = capturedChannel ?: inferSiteLabel(url),
-                    extension = ext,
-                    isVideo = if (hasCustomCommands) isOutVideo else preset.isVideo,
-                    audioFile = audioFile,
-                    subtitleFile = subtitleFile,
-                    thumbnailFile = thumbnailFile
-                )
-            )
-        } catch (ce: CancellationException) {
-            cancel(processId)
-            throw ce
-        } catch (t: Throwable) {
-            Result.failure(t)
-        }
-    }
-
-    private fun inferSiteLabel(url: String): String? {
-        val low = url.lowercase()
-        return when {
-            low.contains("youtube") || low.contains("youtu.be") -> "YouTube"
-            low.contains("instagram") -> "Instagram"
-            low.contains("tiktok") -> "TikTok"
-            low.contains("x.com") || low.contains("twitter.com") -> "X"
-            low.contains("facebook") || low.contains("fb.watch") -> "Facebook"
-            low.contains("reddit") -> "Reddit"
-            low.contains("soundcloud") -> "SoundCloud"
-            low.contains("bandcamp") -> "Bandcamp"
-            else -> null
-        }
+        Result.failure(UnsupportedOperationException(SLIM_BUILD_MESSAGE))
     }
 }
-
-private val SUPPORTED_EMBED_THUMB_CONTAINERS = setOf(
-    "mp3", "mkv", "mka", "ogg", "opus", "flac", "m4a", "mp4", "m4v", "mov"
-)

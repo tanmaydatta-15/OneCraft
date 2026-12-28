@@ -34,7 +34,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `device capability inspector returns full codec diagnostics and detects nextlib av1 decoder`() {
+    fun `device capability inspector returns full codec diagnostics`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val report = DeviceCapabilityInspector.inspect(context)
         val mimeTypes = report.codecs.map { it.mimeType }.toSet()
@@ -43,7 +43,5 @@ class ExampleRobolectricTest {
         assertTrue(mimeTypes.contains("video/hevc"))
         assertTrue(mimeTypes.contains("video/avc"))
         assertTrue(mimeTypes.contains("audio/opus"))
-        assertTrue(DeviceCapabilityInspector.isMedia3Av1DecoderPresent())
-        assertTrue(report.media3Av1ExtensionAvailable)
     }
 }

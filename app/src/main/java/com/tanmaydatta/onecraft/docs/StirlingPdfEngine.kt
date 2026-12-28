@@ -843,7 +843,7 @@ object StirlingPdfEngine {
     }
 
     /**
-     * Proprietary ML Kit OCR is excluded from this FOSS build.
+     * External OCR engine is not bundled in this build.
      */
     suspend fun createSearchableOcrPdf(
         context: Context,
@@ -852,7 +852,7 @@ object StirlingPdfEngine {
         maxPages: Int = 20
     ): Result<Uri> = Result.failure(
         UnsupportedOperationException(
-            "Searchable OCR PDF (ML Kit) is not available in this FOSS build."
+            "Offline OCR is not bundled in this build."
         )
     )
 

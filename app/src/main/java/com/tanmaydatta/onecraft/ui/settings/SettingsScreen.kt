@@ -1645,10 +1645,132 @@ private fun settingsSections(
                 Entry("PDF Studio", "pdf scan ocr merge split stirling pdfcraft") {
                     NavRow("PDF Studio", onOpenDocs, summary = "PdfCraft, Stirling PDF Tools, OCR & Scan to PDF", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Folder))
                 },
-                Entry("Spotify Downloader", "spotify downloader search mp3 music link") {
-                    NavRow("Spotify Downloader", onOpenBrowser, summary = "Search songs or paste a Spotify link to preview and save MP3", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download))
+                Entry("Spotify Downloader", "spotify downloader search opus music link") {
+                    NavRow("Spotify Downloader", onOpenBrowser, summary = "Search songs or paste a Spotify, Apple Music, or YouTube link to save Opus audio", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download))
                 },
             ),
+        ),
+        Section(
+            "Music sources & downloader engine",
+            run {
+                val prefs = remember(context) { com.tanmaydatta.onecraft.data.local.PreferencesManager(context.applicationContext) }
+                val ocSettings by prefs.settings.collectAsState(initial = com.tanmaydatta.onecraft.data.local.OneCraftSettings())
+                var showApiTokensDialog by remember { mutableStateOf(false) }
+                if (showApiTokensDialog) {
+                    var appleToken by remember(ocSettings.appleMusicApiToken) { mutableStateOf(ocSettings.appleMusicApiToken) }
+                    var spotifyClient by remember(ocSettings.spotifyClientId) { mutableStateOf(ocSettings.spotifyClientId) }
+                    var spotifyToken by remember(ocSettings.spotifyAccessToken) { mutableStateOf(ocSettings.spotifyAccessToken) }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showApiTokensDialog = false },
+                        title = { Text("Music source API tokens") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    "Optional tokens stored only on this device. Leave blank to use public iTunes / NewPipe fallback.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = appleToken,
+                                    onValueChange = { appleToken = it },
+                                    label = { Text("Apple Music developer token") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = spotifyClient,
+                                    onValueChange = { spotifyClient = it },
+                                    label = { Text("Spotify Client ID") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = spotifyToken,
+                                    onValueChange = { spotifyToken = it },
+                                    label = { Text("Spotify access token") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                scope.launch {
+                                    prefs.setAppleMusicApiToken(appleToken)
+                                    prefs.setSpotifyClientId(spotifyClient)
+                                    prefs.setSpotifyAccessToken(spotifyToken)
+                                }
+                                showApiTokensDialog = false
+                            }) { Text("Save") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showApiTokensDialog = false }) { Text("Cancel") }
+                        },
+                    )
+                }
+                listOf(
+                    Entry("YouTube Music search", "youtube music newpipe online search") {
+                        ToggleRow(
+                            "YouTube Music search",
+                            ocSettings.youtubeMusicEnabled,
+                            { enabled -> scope.launch { prefs.setYoutubeMusicEnabled(enabled) } },
+                            summary = "Include YouTube Music results via NewPipe Extractor",
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.MusicNote),
+                        )
+                    },
+                    Entry("Apple Music & Spotify APIs", "apple music spotify api token client id credentials") {
+                        val configured = listOfNotNull(
+                            "Apple Music".takeIf { ocSettings.appleMusicApiToken.isNotBlank() },
+                            "Spotify".takeIf { ocSettings.spotifyAccessToken.isNotBlank() },
+                        ).joinToString(" · ").ifBlank { "Using public fallback" }
+                        NavRow(
+                            "Apple Music & Spotify APIs",
+                            { showApiTokensDialog = true },
+                            summary = configured,
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.AutoAwesome),
+                        )
+                    },
+                    Entry("Default audio format", "opus webm m4a mp3 flac download codec") {
+                        val isOpus = ocSettings.downloadAudioFormat == com.tanmaydatta.onecraft.data.local.AudioFormatPref.OPUS ||
+                            ocSettings.downloadAudioFormat == com.tanmaydatta.onecraft.data.local.AudioFormatPref.NOT_SPECIFIED
+                        ToggleRow(
+                            "Download audio as Opus",
+                            isOpus,
+                            { enabled ->
+                                scope.launch {
+                                    prefs.setDownloadAudioFormat(
+                                        if (enabled) com.tanmaydatta.onecraft.data.local.AudioFormatPref.OPUS
+                                        else com.tanmaydatta.onecraft.data.local.AudioFormatPref.M4A
+                                    )
+                                }
+                            },
+                            summary = if (isOpus) "Prefers WebM/Opus (itag 251 / 250 / 249)" else "Using ${ocSettings.downloadAudioFormat.label}",
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.HighQuality),
+                        )
+                    },
+                    Entry("Parallel chunk streams", "multi stream parallel download chunks range speed 1 4 8") {
+                        var streams by remember(ocSettings.downloadChunkStreams) {
+                            mutableStateOf(ocSettings.downloadChunkStreams.coerceIn(1, 8).toFloat())
+                        }
+                        SettingRow(
+                            "Parallel chunk streams",
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
+                            summary = "${streams.toInt()} concurrent HTTP range streams for files ≥ 2 MB",
+                            below = {
+                                Slider(
+                                    value = streams,
+                                    onValueChange = { streams = kotlin.math.round(it).coerceIn(1f, 8f) },
+                                    onValueChangeFinished = {
+                                        scope.launch { prefs.setDownloadChunkStreams(streams.toInt()) }
+                                    },
+                                    valueRange = 1f..8f,
+                                    steps = 6,
+                                )
+                            },
+                        )
+                    },
+                )
+            },
         ),
         Section(
             "Downloads",

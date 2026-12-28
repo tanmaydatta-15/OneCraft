@@ -7,7 +7,7 @@
 <h1>OneCraft</h1>
 
 <p>
-  <strong>100% Offline-First Android Media Player, PDF Studio &amp; </strong><br/>
+  <strong>100% Offline-First Android Media Player, PDF Studio &amp; Downloader</strong><br/>
   <em>Rust Core Engine (<code>crates/</code>) &bull; Kotlin &amp; Jetpack Compose Material 3 UI (<code>app/</code>)</em>
 </p>
 
@@ -26,12 +26,12 @@
 </p>
 
 <p align="center">
-  <a href="https://f-droid.org/packages/com.tanmaydatta.onecraft/">
-    <img src="public/assets/badge-fdroid.svg" height="54" alt="Get it on F-Droid" />
+  <a href="https://github.com/tanmaydatta-15/OneCraft/releases/latest">
+    <img src="public/assets/badge-github.svg" height="54" alt="Get it on GitHub Releases" />
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/tanmaydatta-15/OneCraft/releases/latest">
-    <img src="public/assets/badge-github.svg" height="54" alt="Get it on GitHub Releases" />
+    <img src="public/assets/badge-obtainium.svg" height="54" alt="Get it on Obtainium" />
   </a>
 </p>
 
@@ -47,17 +47,17 @@
 
 ## Features
 
-- **Media Player &amp; Live Synced Lyrics:** Media3 ExoPlayer + FFmpeg (`nextlib`), floating frosted / Liquid Glass pill dock (`Home` · `PDF` · `Browser` · `Tools` + detached `Search` orb), vibrant cover-art blurred backgrounds, wavy &amp; waveform seek bars, 15-band Equalizer, Codec Radar, and live synced lyrics (`USLT`/`©lyr` → `.lrc` sidecar → Room cache → LRCLIB).
-- **Real Auto-Tag &amp; File Renaming:** Writes ID3v2.3 (`.mp3`) and MP4 atoms (`.m4a`/`.mp4`) directly via **Jaudiotagger**, compresses embedded cover art (`<= 1000×1000` JPEG), writes sidecar `.lrc` lyrics, and renames files to `<Artist> - <Title>.<ext>` with collision suffixes.
-- **PDF Studio:** Offline MediaStore, Downloads, and SAF folder discovery, continuous vertical scrolling powered by `onecraft-pdf`, E-Ink mode, offline ML Kit OCR, signing, merge/split, and ScanCraft.
-- **Chrome-Style Privacy Browser &amp; Downloader:** Multi-tab omnibox, tracker/ad filtering, incognito mode, and local media extraction powered by **NewPipeExtractor**, **yt-dlp-android**, and **FFmpeg**.
+- **Media Player &amp; Live Synced Lyrics:** Media3 ExoPlayer using hardware Android `MediaCodec` decoders, floating frosted / Liquid Glass pill dock (`Home` · `Library` · `PDF` · `Downloader` · `Tools` + dock folder for `Local Library` + detached `Search` orb), vibrant cover-art blurred backgrounds, wavy &amp; waveform seek bars, 15-band Equalizer, Codec Radar, and live synced lyrics (`USLT`/`©lyr` → `.lrc` sidecar → Room cache → LRCLIB).
+- **Non-Disruptive Auto-Tag &amp; Edit Tags:** Writes ID3v2.3 (`.mp3`), MP4 atoms (`.m4a`/`.mp4`), and Vorbis/Opus metadata safely via **Jaudiotagger**—queuing disk writes while a track is actively playing so playback never pauses or replays. Includes manual **Edit tags** from track overflow menus and Now Playing.
+- **PDF Studio:** Offline MediaStore, Downloads, and SAF folder discovery, continuous vertical scrolling powered by `onecraft-pdf`, E-Ink mode, signing, merge/split, and PDF tools.
+- **Universal Link Router &amp; Parallel Downloader:** Multi-stream chunked HTTP Range downloader (default 4 streams, configurable 1–8) with resumable `.part` downloads, 15s stall timeout, and Opus-first extraction powered by **NewPipeExtractor** and Android **Media3**—plus configurable Apple Music, YouTube Music, and Spotify API source integrations.
 - **Play Store–Style Delta Updater:** GitHub Releases updater reading `update_manifest.json` with `patches[]`, SHA-256 verification of base APK / patch / reconstructed APK, RFC 3284 VCDIFF delta patching, animated progress ring, and `PackageInstaller.Session` installation.
 - **Diagnostics:** Automatic crash capture to `filesDir/last_crash.txt` with copyable startup dialog and in-app viewer inside **About** and **Updates**.
 
 ## Architecture
 
-- **`crates/`** — 9-crate Rust workspace compiled into `libonecraft_core.so` for PDF planning, DSP, VCDIFF patching, parsers, and browser/storage engines, with bit-identical Kotlin fallback when JNI is unavailable.
-- **`app/`** — Kotlin + Jetpack Compose Material 3 UI, Room, DataStore, Media3, Jaudiotagger, PDFBox-Android, and ML Kit OCR.
+- **`crates/`** — 9-crate Rust workspace compiled into `libonecraft_core.so` for PDF planning, DSP, VCDIFF patching, parsers, and storage engines, with bit-identical Kotlin fallback when JNI is unavailable.
+- **`app/`** — Kotlin + Jetpack Compose Material 3 UI, Room, DataStore, Media3, NewPipeExtractor, Jaudiotagger, and PDFBox-Android.
 
 ## Building
 
