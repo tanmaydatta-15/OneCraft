@@ -55,12 +55,18 @@ object WhatsNew {
 
     /** Newest first. Add the coming version's notes at the top when releasing. */
     val NOTES: List<Pair<String, List<Note>>> = listOf(
+        "3.1.0" to listOf(
+            Note(AppIcons.GraphicEq, "Zero-FFmpeg Native Opus", "Direct Opus/WebM (itag 251/250/249) and M4A downloads with zero FFmpeg crashes and a leaner APK."),
+            Note(AppIcons.Palette, "Apple Music–Inspired Theme", "OLED pure black (#000000), crisp light surfaces (#F2F2F7), crimson-coral (#FA243C) accent, and frosted glass chrome."),
+            Note(AppIcons.AutoAwesome, "Regional Discover Charts", "Automatic Content country detection powers Trending on YouTube Music, Apple Music, and Popular Charts."),
+            Note(AppIcons.Download, "Instagram Resolver Handoff", "Paste any Instagram link to open the in-app WebView resolver or route via your own external HTTPS resolver."),
+            Note(AppIcons.BugReport, "Live Playback Report", "Inspect active codec, container, itag, bitrate, region, HTTP status, and timestamped stream logs."),
+        ),
         "3.0.0" to listOf(
-            Note(AppIcons.BlurOn, "Liquid Glass dock", "Live RenderEffect frosted glass dock with Home, PDF, Browser, Tools, and a detached circular Search orb."),
-            Note(AppIcons.Description, "Minimal PDF Studio", "Focused PDF-only hub with Scan to PDF, Open / Merge PDF, clean filters, and a frosted PDF Tools sheet powered by PdfCraft and Stirling tools."),
-            Note(AppIcons.Tune, "Dedicated Tools Hub", "One-tap access to Video Converter (Media3 Transformer + FFmpeg), Audio Extractor, Image Compressor, Downloads, 15-Band Equalizer, Codec Radar, and Storage Analytics."),
-            Note(AppIcons.AutoAwesome, "1-Click Auto-Tag", "Automatically clean track titles, fetch cover art and synced lyrics, and embed metadata straight into local MP3 and M4A files."),
-            Note(AppIcons.Lock, "100% Offline-First", "No accounts, no sign-in walls, no Discord or cloud telemetry—your media and PDFs stay private on your device."),
+            Note(AppIcons.BlurOn, "Liquid Glass dock", "Live RenderEffect frosted glass dock with Home, Library, PDF, Downloader, and a detached circular Search orb."),
+            Note(AppIcons.Description, "Minimal PDF Studio", "Focused PDF-only hub with Scan to PDF, Open / Merge PDF, clean filters, and a frosted PDF Tools sheet."),
+            Note(AppIcons.AutoAwesome, "1-Click Auto-Tag", "Automatically clean track titles, fetch cover art and synced lyrics, and embed metadata straight into local files."),
+            Note(AppIcons.Lock, "100% Offline-First", "No accounts, no sign-in walls, no cloud telemetry—your media and PDFs stay private on your device."),
         ),
         "2.9.0" to listOf(
             Note(AppIcons.Memory, "9-Crate Rust Core", "High-performance Rust workspace powering PDF rendering, conversion planning, media DSP math, and offline security."),
@@ -131,7 +137,19 @@ fun WhatsNewSheet(notes: List<Pair<String, List<WhatsNew.Note>>>, version: Strin
         expandable = true,
         fullFraction = 1f,
         actions = {
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp)) { Text("Continue") }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        com.tanmaydatta.onecraft.data.Welcome.showAgain()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Take the tour") }
+                Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
+            }
         },
     ) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())

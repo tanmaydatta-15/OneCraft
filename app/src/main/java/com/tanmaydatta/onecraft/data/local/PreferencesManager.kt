@@ -173,6 +173,9 @@ class PreferencesManager(private val context: Context) {
         val API_SPOTIFY_CLIENT_ID = stringPreferencesKey("api_spotify_client_id")
         val API_SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("api_spotify_access_token")
         val API_YT_MUSIC_ENABLED = booleanPreferencesKey("api_yt_music_enabled")
+        val CONTENT_COUNTRY_CODE = stringPreferencesKey("content_country_code")
+        val EXTERNAL_RESOLVER_URL = stringPreferencesKey("external_resolver_url")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 
         // Privacy, Security & What's New
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
@@ -333,6 +336,9 @@ class PreferencesManager(private val context: Context) {
             spotifyClientId = prefs[Keys.API_SPOTIFY_CLIENT_ID].orEmpty(),
             spotifyAccessToken = prefs[Keys.API_SPOTIFY_ACCESS_TOKEN].orEmpty(),
             youtubeMusicEnabled = prefs[Keys.API_YT_MUSIC_ENABLED] ?: true,
+            contentCountryCode = prefs[Keys.CONTENT_COUNTRY_CODE]?.takeIf { it.isNotBlank() } ?: "AUTO",
+            externalResolverUrl = prefs[Keys.EXTERNAL_RESOLVER_URL].orEmpty(),
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
 
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH].orEmpty(),
@@ -497,6 +503,9 @@ class PreferencesManager(private val context: Context) {
     suspend fun setSpotifyClientId(v: String) = edit { it[Keys.API_SPOTIFY_CLIENT_ID] = v.trim() }
     suspend fun setSpotifyAccessToken(v: String) = edit { it[Keys.API_SPOTIFY_ACCESS_TOKEN] = v.trim() }
     suspend fun setYoutubeMusicEnabled(v: Boolean) = edit { it[Keys.API_YT_MUSIC_ENABLED] = v }
+    suspend fun setContentCountryCode(code: String) = edit { it[Keys.CONTENT_COUNTRY_CODE] = code.trim().uppercase().ifBlank { "AUTO" } }
+    suspend fun setExternalResolverUrl(url: String) = edit { it[Keys.EXTERNAL_RESOLVER_URL] = url.trim() }
+    suspend fun setOnboardingCompleted(done: Boolean) = edit { it[Keys.ONBOARDING_COMPLETED] = done }
 
     // Privacy, Security & What's New
     suspend fun setAppLockEnabled(v: Boolean) = edit { it[Keys.APP_LOCK_ENABLED] = v }

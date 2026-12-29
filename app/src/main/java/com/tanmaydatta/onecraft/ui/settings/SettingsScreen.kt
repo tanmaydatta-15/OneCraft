@@ -430,6 +430,8 @@ private fun settingsSections(
     var sponsorBlockDialog by remember { mutableStateOf(false) }
     var update by remember { mutableStateOf<UpdateCheck.Release?>(null) }
     var showWhatsNew by remember { mutableStateOf(false) }
+    var showPlaybackReport by remember { mutableStateOf(false) }
+    var showContentCountryDialog by remember { mutableStateOf(false) }
     var checkingUpdates by remember { mutableStateOf(false) }
     val pendingUpdate by UpdateCheck.pending.collectAsState()
     var updateBytes by remember { mutableStateOf(0L) }
@@ -554,6 +556,10 @@ private fun settingsSections(
     if (showWhatsNew) com.tanmaydatta.onecraft.ui.components.WhatsNewSheet(
         com.tanmaydatta.onecraft.ui.components.WhatsNew.since(null, BuildConfig.VERSION_NAME, ""),
         BuildConfig.VERSION_NAME, onDismiss = { showWhatsNew = false },
+    )
+    if (showPlaybackReport) com.tanmaydatta.onecraft.ui.screens.PlaybackReportDialog(
+        qualityLabel = "Native Opus / Adaptive",
+        onDismiss = { showPlaybackReport = false },
     )
     if (followedDialog) FollowedArtistsDialog(onDismiss = { followedDialog = false })
     if (hiddenDialog) HiddenDialog(onDismiss = { hiddenDialog = false })
@@ -1655,13 +1661,91 @@ private fun settingsSections(
                 var showApiTokensDialog by remember { mutableStateOf(false) }
                 var testingConnection by remember { mutableStateOf(false) }
                 var connectionSummary by remember { mutableStateOf<String?>(null) }
+                if (showContentCountryDialog) {
+                    var countryQuery by remember { mutableStateOf("") }
+                    val matches = remember(countryQuery) {
+                        val q = countryQuery.trim()
+                        if (q.isEmpty()) com.tanmaydatta.onecraft.data.sources.RegionResolver.availableCountries
+                        else com.tanmaydatta.onecraft.data.sources.RegionResolver.availableCountries.filter {
+                            it.label.contains(q, ignoreCase = true) || it.code.contains(q, ignoreCase = true)
+                        }
+                    }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showContentCountryDialog = false },
+                        title = { Text("Content country") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = countryQuery,
+                                    onValueChange = { countryQuery = it },
+                                    label = { Text("Search country") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                androidx.compose.foundation.lazy.LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(280.dp),
+                                ) {
+                                    items(matches.size) { idx ->
+                                        val opt = matches[idx]
+                                        val selected = opt.code.equals(ocSettings.contentCountryCode, ignoreCase = true)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    scope.launch {
+                                                        prefs.setContentCountryCode(opt.code)
+                                                        com.tanmaydatta.onecraft.data.sources.RegionResolver.setOverride(opt.code)
+                                                        com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.invalidateForRegionChange()
+                                                        com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.refresh(
+                                                            config = com.tanmaydatta.onecraft.data.sources.MusicApiConfig(
+                                                                appleMusicToken = ocSettings.appleMusicApiToken,
+                                                                spotifyClientId = ocSettings.spotifyClientId,
+                                                                spotifyAccessToken = ocSettings.spotifyAccessToken,
+                                                                youtubeMusicEnabled = ocSettings.youtubeMusicEnabled,
+                                                            ),
+                                                            force = true,
+                                                        )
+                                                    }
+                                                    showContentCountryDialog = false
+                                                }
+                                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                text = if (opt.code == "AUTO") opt.label else "${opt.label} (${opt.code})",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            if (selected) {
+                                                Icon(
+                                                    com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Check),
+                                                    contentDescription = "Selected",
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { showContentCountryDialog = false }) { Text("Close") }
+                        },
+                    )
+                }
                 if (showApiTokensDialog) {
                     var appleToken by remember(ocSettings.appleMusicApiToken) { mutableStateOf(ocSettings.appleMusicApiToken) }
                     var spotifyClient by remember(ocSettings.spotifyClientId) { mutableStateOf(ocSettings.spotifyClientId) }
                     var spotifyToken by remember(ocSettings.spotifyAccessToken) { mutableStateOf(ocSettings.spotifyAccessToken) }
+                    var resolverUrl by remember(ocSettings.externalResolverUrl) { mutableStateOf(ocSettings.externalResolverUrl) }
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = { showApiTokensDialog = false },
-                        title = { Text("Music source API tokens") },
+                        title = { Text("Music source APIs & Resolver") },
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
@@ -1690,6 +1774,14 @@ private fun settingsSections(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = resolverUrl,
+                                    onValueChange = { resolverUrl = it },
+                                    label = { Text("External resolver URL (optional HTTPS)") },
+                                    placeholder = { Text("https://your-resolver.example/") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         },
                         confirmButton = {
@@ -1698,6 +1790,7 @@ private fun settingsSections(
                                     prefs.setAppleMusicApiToken(appleToken)
                                     prefs.setSpotifyClientId(spotifyClient)
                                     prefs.setSpotifyAccessToken(spotifyToken)
+                                    prefs.setExternalResolverUrl(resolverUrl)
                                 }
                                 showApiTokensDialog = false
                             }) { Text("Save") }
@@ -1718,13 +1811,24 @@ private fun settingsSections(
                             icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.MusicNote),
                         )
                     },
-                    Entry("Apple Music & Spotify APIs", "apple music spotify api token client id credentials key needed") {
+                    Entry("Content country", "region country locale charts discover auto") {
+                        val activeCode = com.tanmaydatta.onecraft.data.sources.RegionResolver.resolve(context, ocSettings.contentCountryCode)
+                        val modeLabel = if (ocSettings.contentCountryCode == "AUTO") "Auto ($activeCode)" else com.tanmaydatta.onecraft.data.sources.RegionResolver.labelFor(ocSettings.contentCountryCode)
+                        NavRow(
+                            "Content country",
+                            { showContentCountryDialog = true },
+                            summary = "Charts & Discover region: $modeLabel",
+                            icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Public),
+                        )
+                    },
+                    Entry("Apple Music & Spotify APIs", "apple music spotify api token client id credentials resolver cobalt external") {
                         val appleStatus = if (ocSettings.appleMusicApiToken.isNotBlank()) "Connected" else "Using public fallback"
                         val spotifyStatus = if (ocSettings.spotifyAccessToken.isNotBlank()) "Connected" else "Using public fallback"
+                        val extStatus = if (ocSettings.externalResolverUrl.isNotBlank()) " · Resolver set" else ""
                         NavRow(
-                            "Apple Music & Spotify APIs",
+                            "Apple Music, Spotify & Resolver",
                             { showApiTokensDialog = true },
-                            summary = "Apple Music: $appleStatus · Spotify: $spotifyStatus",
+                            summary = "Apple: $appleStatus · Spotify: $spotifyStatus$extStatus",
                             icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.AutoAwesome),
                         )
                     },
@@ -2079,6 +2183,14 @@ private fun settingsSections(
                             context.startActivity(Intent.createChooser(send, "Share diagnostics"))
                         }
                     }, summary = "Share last_crash.txt for troubleshooting", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.BugReport))
+                },
+                Entry("Playback report", "diagnostics logs stream codec itag bitrate http status report copy share clear") {
+                    NavRow(
+                        "Playback report",
+                        { showPlaybackReport = true },
+                        summary = "Live region, network, codec/itag, HTTP status & stream logs",
+                        icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.GraphicEq),
+                    )
                 },
                 Entry("Show stats for nerds", "codec bitrate sample rate debug") {
                     ToggleRow("Show stats for nerds", ui.statsForNerds, { v -> AppSettings.updateUi { it.copy(statsForNerds = v) } }, summary = "Codec, bitrate and sample rate under the seek bar", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Info))

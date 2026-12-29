@@ -384,7 +384,7 @@ object SpotifyTrackResolver {
             previewAudioUrl = previewUrl,
             durationMs = durationMs,
             spotifyUrl = cleanUrl,
-            warningMessage = if (previewUrl.isNullOrBlank()) "30s preview unavailable — Download MP3 still works" else null,
+            warningMessage = if (previewUrl.isNullOrBlank()) "30s preview unavailable — Download Opus still works" else null,
         )
         return SpotifyResolutionResult(
             kind = SpotifyResultKind.TRACK,

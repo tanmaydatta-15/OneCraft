@@ -6,6 +6,7 @@
  */
 package com.tanmaydatta.onecraft.ui.screens
 
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -66,6 +68,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -128,6 +131,9 @@ fun SpotifyDownloaderScreen(
     var resolution by remember { mutableStateOf<SpotifyResolutionResult?>(null) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
     var activeResolveJob by remember { mutableStateOf<Job?>(null) }
+    var showInstagramResolverUrl by remember { mutableStateOf<String?>(null) }
+    val prefsManager = remember(context) { com.tanmaydatta.onecraft.data.local.PreferencesManager(context.applicationContext) }
+    val ocSettings by prefsManager.settings.collectAsState(initial = com.tanmaydatta.onecraft.data.local.OneCraftSettings())
     val selectedIds = remember { mutableStateMapOf<String, Boolean>() }
     val resolvingDownloadIds = remember { mutableStateMapOf<String, Boolean>() }
     val taskIdByItemId = remember { mutableStateMapOf<String, String>() }
@@ -173,7 +179,7 @@ fun SpotifyDownloaderScreen(
     fun togglePreview(item: SpotifyDownloadItem) {
         val previewUrl = item.previewAudioUrl
         if (previewUrl.isNullOrBlank()) {
-            warningByItemId[item.id] = "30s preview unavailable — tap Download MP3 to save full track."
+            warningByItemId[item.id] = "30s preview unavailable — tap Download Opus to save full track."
             return
         }
         if (activePreviewId == item.id && isPreviewPlaying) {
@@ -502,35 +508,100 @@ fun SpotifyDownloaderScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = { runResolve() },
-                                enabled = !isResolving && queryText.isNotBlank(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = SpotifyGreen,
-                                    contentColor = Color.White,
-                                ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.testTag("spotify_error_retry_btn"),
-                            ) {
-                                Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        val isInsta = queryText.contains("instagram.com", ignoreCase = true) ||
+                            queryText.contains("instagr.am", ignoreCase = true)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (isInsta) {
+                                Button(
+                                    onClick = {
+                                        val link = queryText.trim()
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        cm?.setPrimaryClip(ClipData.newPlainText("Instagram link", link))
+                                        if (ocSettings.externalResolverUrl.isNotBlank()) {
+                                            scope.launch {
+                                                onShowMessage("Resolving via External Resolver…")
+                                                val res = com.tanmaydatta.onecraft.data.sources.ExternalMediaResolver.resolve(
+                                                    resolverEndpoint = ocSettings.externalResolverUrl,
+                                                    targetMediaUrl = link,
+                                                    audioOnly = false,
+                                                )
+                                                res.onSuccess { media ->
+                                                    val synthetic = SpotifyDownloadItem(
+                                                        id = "ext_${link.hashCode()}",
+                                                        title = media.filename.ifBlank { "Instagram Media" },
+                                                        artist = "Instagram",
+                                                        album = "Downloads",
+                                                        durationMs = 0L,
+                                                        artworkUrl = null,
+                                                        previewAudioUrl = null,
+                                                        spotifyUrl = media.directUrl,
+                                                    )
+                                                    onEnqueueSpotifyTrack(synthetic, media.directUrl)
+                                                    onShowMessage("Queued Instagram download!")
+                                                }.onFailure { err ->
+                                                    onShowMessage(err.message ?: "External resolver failed — opening WebView")
+                                                    showInstagramResolverUrl = link
+                                                }
+                                            }
+                                        } else {
+                                            onShowMessage("Link copied — opening in-app Resolver")
+                                            showInstagramResolverUrl = link
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SpotifyGreen,
+                                        contentColor = Color.White,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .testTag("instagram_open_resolver_btn"),
+                                ) {
+                                    Text("Open in Resolver", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                            } else {
+                                Button(
+                                    onClick = { runResolve() },
+                                    enabled = !isResolving && queryText.isNotBlank(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SpotifyGreen,
+                                        contentColor = Color.White,
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 42.dp)
+                                        .testTag("spotify_error_retry_btn"),
+                                ) {
+                                    Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
                             }
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = Color.Transparent,
                                 border = BorderStroke(1.dp, WarningFgLight.copy(alpha = 0.4f)),
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .heightIn(min = 42.dp)
+                                    .clip(RoundedCornerShape(10.dp))
                                     .clickable { onOpenDownloadsQueue() }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    .testTag("spotify_open_downloads_btn"),
                             ) {
-                                Text(
-                                    text = "Open Downloads",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = WarningFgLight,
-                                )
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                ) {
+                                    Text(
+                                        text = "Open Downloads",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WarningFgLight,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                         }
                     }
@@ -566,7 +637,7 @@ fun SpotifyDownloaderScreen(
                 HowToStepRow(
                     number = "3",
                     title = "Stream or Download",
-                    description = "Preview a 30-second clip directly here or tap Download MP3 to save it tagged into your music library.",
+                    description = "Preview a 30-second clip directly here or tap Download Opus to save native audio straight into your library.",
                 )
             }
         } else {
@@ -649,7 +720,7 @@ fun SpotifyDownloaderScreen(
                                             onShowMessage("Select at least one track")
                                         } else {
                                             selectedItems.forEach { startItemDownload(it) }
-                                            onShowMessage("Queued ${selectedItems.size} track(s) for MP3 download")
+                                            onShowMessage("Queued ${selectedItems.size} track(s) for Opus download")
                                         }
                                     },
                                     enabled = selectedItems.isNotEmpty(),
@@ -700,6 +771,28 @@ fun SpotifyDownloaderScreen(
             }
         }
     }
+    }
+
+    showInstagramResolverUrl?.let { igUrl ->
+        InstagramResolverDialog(
+            instagramUrl = igUrl,
+            onDirectMediaCaptured = { directUrl, _ ->
+                val synthetic = SpotifyDownloadItem(
+                    id = "ig_${directUrl.hashCode()}",
+                    title = "Instagram Media",
+                    artist = "Instagram",
+                    album = "Downloads",
+                    durationMs = 0L,
+                    artworkUrl = null,
+                    previewAudioUrl = null,
+                    spotifyUrl = directUrl,
+                )
+                onEnqueueSpotifyTrack(synthetic, directUrl)
+                onShowMessage("Sent direct media URL to OneCraft downloads!")
+            },
+            onShowMessage = onShowMessage,
+            onDismiss = { showInstagramResolverUrl = null },
+        )
     }
 }
 
@@ -872,7 +965,7 @@ private fun SpotifyTrackResultCard(
                             Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         else -> {
-                            Text("Download MP3", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Download Opus", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }

@@ -78,15 +78,26 @@ object DiscoverFeedRepository {
             .build()
     }
 
+    private const val KEY_CACHED_REGION = "cached_region_v1"
+
     private var prefs: SharedPreferences? = null
+    private var appContext: Context? = null
     private val _state = MutableStateFlow(DiscoverFeedState())
     val state: StateFlow<DiscoverFeedState> = _state.asStateFlow()
 
     fun init(context: Context) {
+        if (appContext == null) {
+            appContext = context.applicationContext
+        }
         if (prefs == null) {
             prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             loadCache()
         }
+    }
+
+    fun invalidateForRegionChange() {
+        prefs?.edit()?.remove(KEY_CACHE_RAW)?.remove(KEY_LAST_UPDATED)?.remove(KEY_CACHED_REGION)?.apply()
+        _state.value = _state.value.copy(lastUpdatedMs = 0L)
     }
 
     fun isCacheStale(nowMs: Long = System.currentTimeMillis()): Boolean {
@@ -105,31 +116,37 @@ object DiscoverFeedRepository {
         force: Boolean = true,
     ): DiscoverFeedState = withContext(Dispatchers.IO) {
         val current = _state.value
-        if (!force && !isCacheStale()) return@withContext current
+        val country = RegionResolver.resolve(appContext)
+        val cachedRegion = prefs?.getString(KEY_CACHED_REGION, null)
+        if (!force && !isCacheStale() && cachedRegion == country) return@withContext current
 
         _state.value = current.copy(
-            isLoading = current.shelves.isEmpty(),
+            isLoading = current.shelves.isEmpty() || (cachedRegion != null && cachedRegion != country),
             isRefreshing = true,
             errorMessage = null,
         )
-
-        val country = Locale.getDefault().country.uppercase(Locale.US).takeIf { it.length == 2 } ?: "US"
 
         val (ytShelf, appleShelf, spotifyShelf) = coroutineScope {
             val ytDeferred = async {
                 if (!config.youtubeMusicEnabled) null
                 else withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-                    runCatching { fetchYouTubeTrending(country) }.getOrNull()
+                    runCatching { fetchYouTubeTrending(country) }
+                        .onFailure { com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log("Discover:YTM", it.message ?: "failed", true) }
+                        .getOrNull()
                 }
             }
             val appleDeferred = async {
                 withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-                    runCatching { fetchAppleMusicCharts(country, config.appleMusicToken) }.getOrNull()
+                    runCatching { fetchAppleMusicCharts(country, config.appleMusicToken) }
+                        .onFailure { com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log("Discover:Apple", it.message ?: "failed", true) }
+                        .getOrNull()
                 }
             }
             val spotifyDeferred = async {
                 withTimeoutOrNull(SOURCE_TIMEOUT_MS) {
-                    runCatching { fetchSpotifyChartsOrFallback(country, config.spotifyAccessToken) }.getOrNull()
+                    runCatching { fetchSpotifyChartsOrFallback(country, config.spotifyAccessToken) }
+                        .onFailure { com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log("Discover:Charts", it.message ?: "failed", true) }
+                        .getOrNull()
                 }
             }
             Triple(ytDeferred.await(), appleDeferred.await(), spotifyDeferred.await())
@@ -147,7 +164,11 @@ object DiscoverFeedRepository {
                 errorMessage = null,
             )
             _state.value = updated
-            saveCache(fresh, now)
+            saveCache(fresh, now, country)
+            com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                "Discover",
+                "Loaded ${fresh.size} shelves (${fresh.sumOf { it.tracks.size }} tracks) for region $country"
+            )
             updated
         } else {
             val fallback = _state.value.copy(
@@ -157,6 +178,7 @@ object DiscoverFeedRepository {
                 errorMessage = "Offline — showing saved music",
             )
             _state.value = fallback
+            com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log("Discover", "Offline fallback for region $country", true)
             fallback
         }
     }
@@ -165,6 +187,7 @@ object DiscoverFeedRepository {
         val extractor = ServiceList.YouTube.kioskList.getExtractorById("trending_music", null)
             ?: ServiceList.YouTube.kioskList.defaultKioskExtractor
         extractor.forceContentCountry(ContentCountry(countryCode))
+        extractor.forceLocalization(RegionResolver.localization(appContext, countryCode))
         extractor.fetchPage()
         val tracks = extractor.initialPage.items
             .filterIsInstance<StreamInfoItem>()
@@ -376,7 +399,7 @@ object DiscoverFeedRepository {
         )
     }
 
-    private fun saveCache(shelves: List<DiscoverShelf>, timestampMs: Long) {
+    private fun saveCache(shelves: List<DiscoverShelf>, timestampMs: Long, regionCode: String) {
         val sp = prefs ?: return
         val encoded = shelves.joinToString("\u001C") { shelf ->
             val tracksEnc = shelf.tracks.joinToString("\u001D") { t ->
@@ -395,6 +418,7 @@ object DiscoverFeedRepository {
         sp.edit()
             .putString(KEY_CACHE_RAW, encoded)
             .putLong(KEY_LAST_UPDATED, timestampMs)
+            .putString(KEY_CACHED_REGION, regionCode)
             .apply()
     }
 

@@ -187,8 +187,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
         coroutineScope {
             val np = async { runCatching { newPipeEngine.ensureInitialized() } }
             val yt = async { runCatching { ytDlpEngine.ensureInitialized() } }
-            val ff = async { runCatching { FfmpegKitEngine.ensureInitialized() } }
-            awaitAll(np, yt, ff)
+            awaitAll(np, yt)
         }
     }
 
@@ -674,52 +673,22 @@ class HybridExtractionRouter private constructor(private val context: Context) {
 
             if (!req.preset.isVideo) {
                 val audioUrl = streams.audioUrl ?: error("No direct audio URL")
-                val rawAudio = File(req.workDir, "yt_accel_audio_${req.taskId}.${streams.audioExtension ?: "m4a"}")
+                val nativeExt = streams.audioExtension?.lowercase()?.takeIf { it.isNotBlank() } ?: "m4a"
+                val rawAudio = File(req.workDir, "yt_accel_audio_${req.taskId}.$nativeExt")
                 downloadFileAccelerated(req.taskId, audioUrl, streams.audioHeaders, rawAudio) { tp ->
-                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f, stage = DownloadStage.DOWNLOADING))
+                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.88f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
 
-                val rawExt = rawAudio.extension.lowercase()
-                val alreadyMatches = rawExt == targetAudioFormat.ext ||
-                    (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
-                val finalAudio = if (!alreadyMatches) {
-                    onProgress(
-                        TransferProgress(
-                            fraction = 0.81f,
-                            speedLabel = "Converting to ${targetAudioFormat.ext.uppercase()}",
-                            stage = DownloadStage.PROCESSING,
-                            statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
-                        )
-                    )
-                    val out = File(req.workDir, "yt_accel_final_${req.taskId}.${targetAudioFormat.ext}")
-                    runFfmpegWithTimeout(req.taskId, AUDIO_CONVERT_TIMEOUT_SEC) {
-                        FfmpegKitEngine.convertOrExtractAudio(
-                            taskId = req.taskId,
-                            inputFile = rawAudio,
-                            outputFile = out,
-                            targetFormat = targetAudioFormat,
-                            mp3Bitrate = req.mp3Bitrate,
-                            title = if (req.embedMetadata) streams.title else null,
-                            artist = if (req.embedMetadata) streams.artist else null,
-                            expectedDurationMs = streams.durationSec * 1000L,
-                            timeoutSeconds = AUDIO_CONVERT_TIMEOUT_SEC
-                        ) { frac ->
-                            onProgress(
-                                TransferProgress(
-                                    fraction = 0.81f + frac * 0.16f,
-                                    speedLabel = "Converting",
-                                    stage = DownloadStage.PROCESSING,
-                                    statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
-                                )
-                            )
-                        }
-                    }.getOrElse { err ->
-                        runCatching { out.delete() }
-                        throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
-                    }
-                } else {
-                    rawAudio
+                val outExt = rawAudio.extension.lowercase().ifBlank { nativeExt }
+                val badgeCodec = when {
+                    outExt == "opus" || outExt == "webm" -> "OPUS"
+                    outExt == "m4a" || outExt == "mp4" -> "M4A"
+                    else -> outExt.uppercase()
                 }
+                com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                    "Download",
+                    "Saved native $badgeCodec ($outExt) without FFmpeg transcoding for '${streams.title}'"
+                )
                 onProgress(
                     TransferProgress(
                         fraction = 0.96f,
@@ -734,13 +703,13 @@ class HybridExtractionRouter private constructor(private val context: Context) {
 
                 return Result.success(
                     HybridDownloadOutput(
-                        file = finalAudio,
+                        file = rawAudio,
                         title = streams.title,
                         artist = streams.artist,
-                        extension = targetAudioFormat.ext,
+                        extension = outExt,
                         isVideo = false,
-                        route = ExtractionRoute.YTDLP_UNIVERSAL,
-                        codecBadge = targetAudioFormat.ext.uppercase(),
+                        route = ExtractionRoute.NEWPIPE_FAST,
+                        codecBadge = "$badgeCodec·NewPipe",
                         thumbnailFile = thumbFile,
                         durationMs = streams.durationSec * 1000L
                     )
@@ -983,52 +952,25 @@ class HybridExtractionRouter private constructor(private val context: Context) {
 
             if (!req.preset.isVideo) {
                 val audioUrl = extracted.audioUrl ?: error("No audio URL returned")
-                val rawAudio = File(req.workDir, "np_audio_${req.taskId}.${extracted.audioExtension ?: "webm"}")
+                val nativeExt = extracted.audioExtension?.lowercase()?.takeIf { it.isNotBlank() } ?: "opus"
+                val rawAudio = File(req.workDir, "np_audio_${req.taskId}.$nativeExt")
                 downloadFileAccelerated(req.taskId, audioUrl, emptyMap(), rawAudio) { tp ->
-                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.74f, stage = DownloadStage.DOWNLOADING))
+                    onProgress(tp.copy(fraction = 0.06f + tp.fraction * 0.88f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
 
-                val rawExt = rawAudio.extension.lowercase()
-                val alreadyMatches = rawExt == targetAudioFormat.ext ||
-                    (targetAudioFormat == AudioTargetFormat.M4A && rawExt == "mp4")
-                val finalAudio = if (!alreadyMatches) {
-                    onProgress(
-                        TransferProgress(
-                            fraction = 0.81f,
-                            speedLabel = "Converting to ${targetAudioFormat.ext.uppercase()}",
-                            stage = DownloadStage.PROCESSING,
-                            statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
-                        )
-                    )
-                    val out = File(req.workDir, "np_final_${req.taskId}.${targetAudioFormat.ext}")
-                    runFfmpegWithTimeout(req.taskId, AUDIO_CONVERT_TIMEOUT_SEC) {
-                        FfmpegKitEngine.convertOrExtractAudio(
-                            taskId = req.taskId,
-                            inputFile = rawAudio,
-                            outputFile = out,
-                            targetFormat = targetAudioFormat,
-                            mp3Bitrate = req.mp3Bitrate,
-                            title = if (req.embedMetadata) extracted.title else null,
-                            artist = if (req.embedMetadata) extracted.uploader else null,
-                            expectedDurationMs = extracted.durationSec * 1000L,
-                            timeoutSeconds = AUDIO_CONVERT_TIMEOUT_SEC
-                        ) { frac ->
-                            onProgress(
-                                TransferProgress(
-                                    fraction = 0.81f + frac * 0.16f,
-                                    speedLabel = "Converting",
-                                    stage = DownloadStage.PROCESSING,
-                                    statusMessage = "Converting to ${targetAudioFormat.ext.uppercase()}…"
-                                )
-                            )
-                        }
-                    }.getOrElse { err ->
-                        runCatching { out.delete() }
-                        throw IllegalStateException("Audio conversion failed: ${err.message ?: "FFmpeg error"}", err)
+                // Slim zero-FFmpeg pipeline: always keep the best native Opus/WebM or M4A stream directly.
+                // Legacy MP3/FLAC requests gracefully save the native audio container without crashing.
+                val outExt = rawAudio.extension.lowercase().ifBlank { nativeExt }
+                val badgeCodec = extracted.audioCodecBadge?.uppercase()?.takeIf { it.isNotBlank() }
+                    ?: when {
+                        outExt == "opus" || outExt == "webm" -> "OPUS"
+                        outExt == "m4a" || outExt == "mp4" -> "M4A"
+                        else -> outExt.uppercase()
                     }
-                } else {
-                    rawAudio
-                }
+                com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                    "NewPipeFast",
+                    "Saved $badgeCodec ($outExt) · itag=${extracted.audioItag ?: "?"} · ${extracted.audioBitrateKbps} kbps · '${extracted.title}'"
+                )
                 onProgress(
                     TransferProgress(
                         fraction = 0.96f,
@@ -1043,13 +985,13 @@ class HybridExtractionRouter private constructor(private val context: Context) {
 
                 return Result.success(
                     HybridDownloadOutput(
-                        file = finalAudio,
+                        file = rawAudio,
                         title = extracted.title,
                         artist = extracted.uploader,
-                        extension = targetAudioFormat.ext,
+                        extension = outExt,
                         isVideo = false,
                         route = ExtractionRoute.NEWPIPE_FAST,
-                        codecBadge = targetAudioFormat.ext.uppercase(),
+                        codecBadge = "$badgeCodec·NewPipe",
                         thumbnailFile = thumbFile,
                         durationMs = extracted.durationSec * 1000L,
                         channelAvatarUrl = extracted.channelAvatarUrl
@@ -1222,24 +1164,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             val baseName = clean.substringAfterLast('/').substringBeforeLast('.').ifBlank { "OneCraft_Stream" }
 
             if (ext == "m3u8") {
-                val outFile = File(req.workDir, "hls_${req.taskId}.${effectiveContainer.ext}")
-                val remuxed = FfmpegKitEngine.remuxHlsToFile(
-                    taskId = req.taskId,
-                    hlsUrl = req.url,
-                    outputFile = outFile,
-                    container = effectiveContainer
-                ) { frac ->
-                    onProgress(TransferProgress(0.1f + frac * 0.85f, "HLS Stream", null))
-                }.getOrThrow()
-                return@runCatching HybridDownloadOutput(
-                    file = remuxed,
-                    title = baseName,
-                    artist = "HLS Direct",
-                    extension = effectiveContainer.ext,
-                    isVideo = true,
-                    route = ExtractionRoute.DIRECT_STREAM,
-                    codecBadge = effectiveContainer.ext.uppercase()
-                )
+                error("HLS remuxing isn't bundled in this slim build. Use a direct MP4/Opus stream or an optional External Resolver.")
             }
 
             val dest = File(req.workDir, "direct_${req.taskId}.$ext")
@@ -1272,43 +1197,18 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             val primaryFile = File(req.workDir, "fb_primary_${req.taskId}.${resolved.extension.ifBlank { "mp4" }}")
 
             if (resolved.companionAudioUrl != null && req.preset.isVideo) {
-                val audioFile = File(req.workDir, "fb_audio_${req.taskId}.m4a")
-                coroutineScope {
-                    val vJob = async(Dispatchers.IO) {
-                        downloadFileAccelerated(req.taskId, resolved.primaryUrl, resolved.headers, primaryFile) { tp ->
-                            onProgress(tp.copy(fraction = 0.08f + tp.fraction * 0.72f))
-                        }.getOrThrow()
-                    }
-                    val aJob = async(Dispatchers.IO) {
-                        downloadFileAccelerated(
-                            req.taskId,
-                            resolved.companionAudioUrl,
-                            resolved.companionAudioHeaders.ifEmpty { resolved.headers },
-                            audioFile
-                        ) {}.getOrThrow()
-                    }
-                    awaitAll(vJob, aJob)
-                }
-                val muxed = File(req.workDir, "fb_muxed_${req.taskId}.${effectiveContainer.ext}")
-                val out = FfmpegKitEngine.muxStreams(
-                    taskId = req.taskId,
-                    videoFile = primaryFile,
-                    audioFile = audioFile,
-                    outputFile = muxed,
-                    container = effectiveContainer,
-                    title = resolved.title,
-                    artist = resolved.artist
-                ) { frac ->
-                    onProgress(TransferProgress(0.84f + frac * 0.14f, "Muxing", null))
+                // Slim zero-FFmpeg fallback: save the primary media stream directly instead of failing on muxing
+                downloadFileAccelerated(req.taskId, resolved.primaryUrl, resolved.headers, primaryFile) { tp ->
+                    onProgress(tp.copy(fraction = 0.08f + tp.fraction * 0.87f))
                 }.getOrThrow()
                 return@runCatching HybridDownloadOutput(
-                    file = out,
+                    file = primaryFile,
                     title = resolved.title,
                     artist = resolved.artist,
-                    extension = effectiveContainer.ext,
+                    extension = resolved.extension.ifBlank { "mp4" },
                     isVideo = true,
                     route = ExtractionRoute.DIRECT_STREAM,
-                    codecBadge = effectiveContainer.ext.uppercase()
+                    codecBadge = resolved.extension.uppercase().ifBlank { "MP4" }
                 )
             }
 

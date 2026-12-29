@@ -336,6 +336,9 @@ data class OneCraftSettings(
     val spotifyClientId: String = "",
     val spotifyAccessToken: String = "",
     val youtubeMusicEnabled: Boolean = true,
+    val contentCountryCode: String = "AUTO",
+    val externalResolverUrl: String = "",
+    val onboardingCompleted: Boolean = false,
 
     // Privacy, Security & What's New
     val appLockEnabled: Boolean = false,

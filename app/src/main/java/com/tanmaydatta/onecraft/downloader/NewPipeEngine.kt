@@ -71,6 +71,8 @@ data class NewPipeExtractedStream(
     val audioUrl: String?,
     val audioExtension: String?,
     val audioCodecBadge: String?,
+    val audioItag: Int? = null,
+    val audioBitrateKbps: Int = 0,
     val muxedFallbackUrl: String?,
     val subtitleUrl: String?,
     val thumbnailUrl: String? = null,
@@ -148,7 +150,11 @@ class NewPipeEngine(
         initMutex.withLock {
             if (initialized) return@withContext Result.success(true)
             try {
-                NewPipe.init(OkHttpNewPipeDownloader(httpClient))
+                NewPipe.init(
+                    OkHttpNewPipeDownloader(httpClient),
+                    com.tanmaydatta.onecraft.data.sources.RegionResolver.localization(),
+                    com.tanmaydatta.onecraft.data.sources.RegionResolver.contentCountry(),
+                )
                 initialized = true
                 Result.success(true)
             } catch (ce: CancellationException) {
@@ -222,6 +228,20 @@ class NewPipeEngine(
 
             val extractedRes = if (audioOnly) {
                 val chosenAudio = bestAudio ?: error("No audio stream extracted by NewPipeExtractor")
+                val ext = inferAudioExt(chosenAudio)
+                val badge = inferAudioCodecBadge(chosenAudio)
+                com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.updateStream(
+                    title = title,
+                    source = "NewPipe (${service.serviceInfo.name})",
+                    container = ext,
+                    codec = badge,
+                    itag = chosenAudio.itag.takeIf { it > 0 },
+                    bitrateKbps = chosenAudio.averageBitrate.coerceAtLeast(0),
+                )
+                com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                    "NewPipe",
+                    "Selected $badge/$ext · itag=${chosenAudio.itag} · ${chosenAudio.averageBitrate} kbps · '$title'"
+                )
                 NewPipeExtractedStream(
                     title = title,
                     uploader = uploader,
@@ -231,8 +251,10 @@ class NewPipeEngine(
                     videoExtension = null,
                     videoCodecBadge = null,
                     audioUrl = chosenAudio.content,
-                    audioExtension = inferAudioExt(chosenAudio),
-                    audioCodecBadge = inferAudioCodecBadge(chosenAudio),
+                    audioExtension = ext,
+                    audioCodecBadge = badge,
+                    audioItag = chosenAudio.itag.takeIf { it > 0 },
+                    audioBitrateKbps = chosenAudio.averageBitrate.coerceAtLeast(0),
                     muxedFallbackUrl = null,
                     subtitleUrl = subtitleUrl,
                     thumbnailUrl = bestThumbUrl,
@@ -265,6 +287,8 @@ class NewPipeEngine(
                         audioUrl = bestAudio.content,
                         audioExtension = inferAudioExt(bestAudio),
                         audioCodecBadge = inferAudioCodecBadge(bestAudio),
+                        audioItag = bestAudio.itag.takeIf { it > 0 },
+                        audioBitrateKbps = bestAudio.averageBitrate.coerceAtLeast(0),
                         muxedFallbackUrl = bestMuxed?.content,
                         subtitleUrl = subtitleUrl,
                         thumbnailUrl = bestThumbUrl,

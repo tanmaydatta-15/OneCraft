@@ -7,6 +7,7 @@
 package com.tanmaydatta.onecraft.ui
 
 import android.Manifest
+import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -271,11 +272,15 @@ fun OneCraftApp(
         }
     }
 
+    LaunchedEffect(settings.contentCountryCode) {
+        com.tanmaydatta.onecraft.data.sources.RegionResolver.setOverride(settings.contentCountryCode)
+    }
+
+    val allGrantedCheck = mediaPermissions.all { perm ->
+        ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    }
     LaunchedEffect(Unit) {
-        val allGranted = mediaPermissions.all { perm ->
-            ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
-        }
-        if (!allGranted) {
+        if (!allGrantedCheck && settings.onboardingCompleted) {
             permissionLauncher.launch(mediaPermissions)
         }
     }
@@ -1338,6 +1343,21 @@ fun OneCraftApp(
             if (uiState.showWhatsNewSheet) {
                 WhatsNewSheet(
                     onDismiss = viewModel::dismissWhatsNewAndRemember
+                )
+            }
+
+            val welcomeRequested by com.tanmaydatta.onecraft.data.Welcome.showRequested.collectAsStateWithLifecycle()
+            if (welcomeRequested) {
+                val onboardingScope = androidx.compose.runtime.rememberCoroutineScope()
+                val onboardingPrefs = remember(context) {
+                    com.tanmaydatta.onecraft.data.local.PreferencesManager(context.applicationContext)
+                }
+                com.tanmaydatta.onecraft.ui.screens.OnboardingPagerScreen(
+                    onFinished = { rescan ->
+                        com.tanmaydatta.onecraft.data.Welcome.consumeRequest()
+                        onboardingScope.launch { onboardingPrefs.setOnboardingCompleted(true) }
+                        if (rescan) viewModel.rescanMediaStore()
+                    }
                 )
             }
 
