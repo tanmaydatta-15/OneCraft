@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoGraph
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
@@ -50,8 +51,10 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -164,6 +168,13 @@ import com.tanmaydatta.onecraft.ui.sheets.WhatsNewSheet
 import com.tanmaydatta.onecraft.ui.pdf.rememberMlKitDocumentScannerLauncher
 import com.tanmaydatta.onecraft.ui.studio.CraftStudioTool
 import com.tanmaydatta.onecraft.ui.studio.PdfStudioInitialAction
+import com.tanmaydatta.onecraft.ui.music.VoxDockTabItem
+import com.tanmaydatta.onecraft.ui.music.VoxGlassDock
+import com.tanmaydatta.onecraft.ui.music.VoxMiniPlayerPill
+import com.tanmaydatta.onecraft.ui.music.VoxtronaHomeScreen
+import com.tanmaydatta.onecraft.ui.music.VoxtronaLibraryScreen
+import com.tanmaydatta.onecraft.ui.music.VoxtronaRadioScreen
+import com.tanmaydatta.onecraft.ui.music.VoxtronaReplayScreen
 import com.tanmaydatta.onecraft.ui.theme.rememberArtworkPalette
 
 enum class OneCraftTab(
@@ -173,6 +184,8 @@ enum class OneCraftTab(
     val testTag: String
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_tab_home"),
+    RADIO(R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio, "nav_tab_radio"),
+    REPLAY(R.string.nav_replay, Icons.Rounded.AutoGraph, Icons.Outlined.AutoGraph, "nav_tab_replay"),
     LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_tab_library"),
     PDF(R.string.nav_pdf, Icons.Rounded.PictureAsPdf, Icons.Outlined.PictureAsPdf, "nav_tab_pdf"),
     DOWNLOADER(R.string.nav_downloader, Icons.Rounded.Download, Icons.Outlined.Download, "nav_tab_downloader"),
@@ -329,38 +342,44 @@ fun OneCraftApp(
             testTag = OneCraftTab.HOME.testTag,
         ),
         ChromeTab(
+            label = stringResource(OneCraftTab.RADIO.labelRes),
+            icon = OneCraftTab.RADIO.unselectedIcon,
+            selectedIcon = OneCraftTab.RADIO.selectedIcon,
+            testTag = OneCraftTab.RADIO.testTag,
+        ),
+        ChromeTab(
+            label = stringResource(OneCraftTab.REPLAY.labelRes),
+            icon = OneCraftTab.REPLAY.unselectedIcon,
+            selectedIcon = OneCraftTab.REPLAY.selectedIcon,
+            testTag = OneCraftTab.REPLAY.testTag,
+        ),
+        ChromeTab(
             label = stringResource(OneCraftTab.LIBRARY.labelRes),
             icon = OneCraftTab.LIBRARY.unselectedIcon,
             selectedIcon = OneCraftTab.LIBRARY.selectedIcon,
             testTag = OneCraftTab.LIBRARY.testTag,
         ),
-        ChromeTab(
-            label = stringResource(OneCraftTab.PDF.labelRes),
-            icon = OneCraftTab.PDF.unselectedIcon,
-            selectedIcon = OneCraftTab.PDF.selectedIcon,
-            testTag = OneCraftTab.PDF.testTag,
-        ),
-        ChromeTab(
-            label = stringResource(OneCraftTab.DOWNLOADER.labelRes),
-            icon = OneCraftTab.DOWNLOADER.unselectedIcon,
-            selectedIcon = OneCraftTab.DOWNLOADER.selectedIcon,
-            testTag = OneCraftTab.DOWNLOADER.testTag,
-        ),
+    )
+    val voxDockTabs = listOf(
+        VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
+        VoxDockTabItem("radio", stringResource(OneCraftTab.RADIO.labelRes), OneCraftTab.RADIO.selectedIcon, OneCraftTab.RADIO.unselectedIcon, OneCraftTab.RADIO.testTag),
+        VoxDockTabItem("replay", stringResource(OneCraftTab.REPLAY.labelRes), OneCraftTab.REPLAY.selectedIcon, OneCraftTab.REPLAY.unselectedIcon, OneCraftTab.REPLAY.testTag),
+        VoxDockTabItem("library", stringResource(OneCraftTab.LIBRARY.labelRes), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
     )
     val selectedDockIndex = when (currentTab) {
         OneCraftTab.HOME -> 0
-        OneCraftTab.LIBRARY -> 1
-        OneCraftTab.PDF -> 2
-        OneCraftTab.DOWNLOADER -> 3
+        OneCraftTab.RADIO -> 1
+        OneCraftTab.REPLAY -> 2
+        OneCraftTab.LIBRARY -> 3
         else -> -1
     }
     val onSelectDockIndex: (Int) -> Unit = { idx ->
         showDockFolderSheet = false
         when (idx) {
             0 -> currentTab = OneCraftTab.HOME
-            1 -> currentTab = OneCraftTab.LIBRARY
-            2 -> currentTab = OneCraftTab.PDF
-            3 -> currentTab = OneCraftTab.DOWNLOADER
+            1 -> currentTab = OneCraftTab.RADIO
+            2 -> currentTab = OneCraftTab.REPLAY
+            3 -> currentTab = OneCraftTab.LIBRARY
             else -> currentTab = OneCraftTab.HOME
         }
     }
@@ -448,12 +467,11 @@ fun OneCraftApp(
                                     )
                                 }
 
-                                // Floating Liquid Glass Stacked Mini-Player & Navigation Pill Dock + Search Orb
+                                // Floating Translucent Glass Mini-Player Pill & Floating Navigation Dock + Search Orb
                                 Column(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .navigationBarsPadding(),
+                                        .fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     AnimatedVisibility(
@@ -461,22 +479,26 @@ fun OneCraftApp(
                                         enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                                         exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
                                     ) {
-                                        OneCraftMiniPlayerBarHost(
-                                            viewModel = viewModel,
-                                            showProgressBar = settings.showMiniProgressBar
+                                        val pillPlaybackState by viewModel.playbackState.collectAsStateWithLifecycle()
+                                        VoxMiniPlayerPill(
+                                            playbackState = pillPlaybackState,
+                                            showProgressBar = settings.showMiniProgressBar,
+                                            onExpand = { viewModel.setPlayerExpanded(true) },
+                                            onTogglePlayPause = { viewModel.playbackController.togglePlayPause() },
+                                            onSkipNext = { viewModel.playbackController.skipNext() },
+                                            onSkipPrevious = { viewModel.playbackController.skipPrevious() },
+                                            modifier = Modifier
+                                                .padding(bottom = if (useNavigationRail) 12.dp else 0.dp)
+                                                .then(if (useNavigationRail) Modifier.navigationBarsPadding() else Modifier),
                                         )
                                     }
                                     if (!useNavigationRail && currentTab != OneCraftTab.PDF) {
-                                        BottomChrome(
-                                            inline = false,
-                                            tabs = dockTabs,
-                                            selected = selectedDockIndex,
+                                        VoxGlassDock(
+                                            tabs = voxDockTabs,
+                                            selectedIndex = selectedDockIndex,
                                             onSelect = onSelectDockIndex,
-                                            onExpand = {},
                                             searchSelected = currentTab == OneCraftTab.SEARCH,
                                             onSearch = { currentTab = OneCraftTab.SEARCH },
-                                            mini = null,
-                                            applyNavBarPadding = false,
                                         )
                                     }
                                 }
@@ -587,47 +609,54 @@ fun OneCraftApp(
                                 }
                                 when (tab) {
                                     OneCraftTab.HOME -> Box(contentModifier) {
-                                        HomeScreen(
+                                        VoxtronaHomeScreen(
+                                            tracks = tracks,
                                             contentPadding = tabContentPadding,
-                                            actions = songActions,
-                                            onItemClick = { item ->
-                                                val match = item.videoId?.let { id -> tracks.firstOrNull { it.id == id } }
-                                                if (match != null) viewModel.playTrack(match, tracks)
-                                                else if (item.browseId?.startsWith("mood:") == true) {
-                                                    val mood = item.browseId.removePrefix("mood:")
-                                                    val moodTracks = tracks.filter { it.moodTag.equals(mood, ignoreCase = true) }
-                                                    moodTracks.firstOrNull()?.let { viewModel.playTrack(it, moodTracks) }
-                                                }
-                                            },
+                                            onPlayTrack = viewModel::playTrack,
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
-                                            covered = uiState.isPlayerExpanded,
                                             onScanLocalMedia = { viewModel.rescanMediaStore() },
-                                            onOpenBrowser = { currentTab = OneCraftTab.DOWNLOADER },
+                                        )
+                                    }
+
+                                    OneCraftTab.RADIO -> Box(contentModifier) {
+                                        VoxtronaRadioScreen(
+                                            tracks = tracks,
+                                            contentPadding = tabContentPadding,
+                                            onPlayTrack = viewModel::playTrack,
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                            onOpenSettings = { viewModel.openSettings(true) },
+                                        )
+                                    }
+
+                                    OneCraftTab.REPLAY -> Box(contentModifier) {
+                                        VoxtronaReplayScreen(
+                                            tracks = tracks,
+                                            contentPadding = tabContentPadding,
+                                            onPlayTrack = viewModel::playTrack,
+                                            onOpenHistory = { viewModel.openHistory(true) },
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                            onOpenSettings = { viewModel.openSettings(true) },
                                         )
                                     }
 
                                     OneCraftTab.LIBRARY -> Box(contentModifier) {
-                                        val libraryNav = remember(viewModel) {
-                                            LibraryNav(
-                                                downloads = { viewModel.openDownloadsManager(true) },
-                                                local = { showLocalLibraryScreen = true },
-                                                replay = { viewModel.openHistory(true) },
-                                                settings = { viewModel.openSettings(true) },
-                                                liked = { showLikedLibraryScreen = true },
-                                                playlist = { plId -> activeLocalPlaylistId = plId },
-                                                browse = { currentTab = OneCraftTab.SEARCH },
-                                                server = { viewModel.openSettings(true) },
-                                                radio = {
-                                                    tracks.shuffled().firstOrNull()?.let { viewModel.playTrack(it, tracks.shuffled()) }
-                                                },
-                                                importPlaylist = { currentTab = OneCraftTab.DOWNLOADER },
-                                                history = { viewModel.openHistory(true) },
-                                            )
-                                        }
-                                        LibraryScreen(
+                                        VoxtronaLibraryScreen(
+                                            tracks = tracks,
+                                            playlists = playlists,
                                             contentPadding = tabContentPadding,
-                                            actions = songActions,
-                                            nav = libraryNav,
+                                            onOpenReplay = { currentTab = OneCraftTab.REPLAY },
+                                            onOpenLiked = { showLikedLibraryScreen = true },
+                                            onOpenDownloads = { viewModel.openDownloadsManager(true) },
+                                            onOpenLocalDevice = { showLocalLibraryScreen = true },
+                                            onOpenPlaylist = { plId -> activeLocalPlaylistId = plId },
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                            onOpenSettings = { viewModel.openSettings(true) },
+                                            onPlayTracks = viewModel::playTrack,
                                         )
                                     }
 

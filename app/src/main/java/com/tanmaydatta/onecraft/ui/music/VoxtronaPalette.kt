@@ -1,0 +1,574 @@
+package com.tanmaydatta.onecraft.ui.music
+
+import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.tanmaydatta.onecraft.playback.PlaybackUiState
+import kotlin.math.roundToInt
+
+/** Apple Music / Voxtrona–inspired OLED dark glass tokens. */
+object VoxPalette {
+    val Bg = Color(0xFF000000)
+    val Card = Color(0xFF1C1C1E)
+    val CardHigh = Color(0xFF2C2C2E)
+    val CardPressed = Color(0xFF3A3A3C)
+    val Accent = Color(0xFFFA243C)
+    val AccentSoft = Color(0x33FA243C)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFF9A9AA0)
+    val TextTertiary = Color(0xFF6E6E73)
+    val Divider = Color.White.copy(alpha = 0.08f)
+    val GlassFill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Color(0xD91C1C1E)
+    } else {
+        Color(0xEE1C1C1E)
+    }
+    val GlassPillFill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        Color(0xCC18181A)
+    } else {
+        Color(0xEC18181A)
+    }
+    val GlassBorder = Color.White.copy(alpha = 0.14f)
+    val ActiveTabPill = Color.White.copy(alpha = 0.14f)
+}
+
+data class VoxDockTabItem(
+    val id: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String,
+)
+
+/**
+ * Translucent floating pill bottom dock with tabs in exact order
+ * (`Home` -> `Radio` -> `Replay` -> `Library`) plus a detached circular `Search` orb.
+ */
+@Composable
+fun VoxGlassDock(
+    tabs: List<VoxDockTabItem>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    searchSelected: Boolean,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Main translucent floating pill dock
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .heightIn(min = 64.dp),
+            shape = CircleShape,
+            color = VoxPalette.GlassPillFill,
+            border = BorderStroke(0.8.dp, VoxPalette.GlassBorder),
+            shadowElevation = 18.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val selected = index == selectedIndex
+                    val tint by animateColorAsState(
+                        targetValue = if (selected) VoxPalette.Accent else VoxPalette.TextPrimary.copy(alpha = 0.78f),
+                        animationSpec = spring(stiffness = 500f),
+                        label = "dockTint_${tab.id}",
+                    )
+                    val bgColor by animateColorAsState(
+                        targetValue = if (selected) VoxPalette.ActiveTabPill else Color.Transparent,
+                        animationSpec = spring(stiffness = 500f),
+                        label = "dockBg_${tab.id}",
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(CircleShape)
+                            .background(bgColor)
+                            .clickable(onClick = { onSelect(index) })
+                            .padding(vertical = 6.dp, horizontal = 2.dp)
+                            .testTag(tab.testTag),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = tint,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                letterSpacing = 0.sp,
+                            ),
+                            color = tint,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Detached circular Search button
+        Surface(
+            onClick = onSearch,
+            modifier = Modifier
+                .size(62.dp)
+                .testTag("nav_tab_search"),
+            shape = CircleShape,
+            color = if (searchSelected) VoxPalette.Accent else VoxPalette.GlassPillFill,
+            border = BorderStroke(
+                width = 0.8.dp,
+                color = if (searchSelected) VoxPalette.Accent.copy(alpha = 0.7f) else VoxPalette.GlassBorder,
+            ),
+            shadowElevation = 18.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = Color.White,
+                    modifier = Modifier.size(25.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Frosted pill mini-player floating right above the navigation dock.
+ * Supports tap-to-expand, Play/Pause, Next, and horizontal swipe-to-skip.
+ */
+@Composable
+fun VoxMiniPlayerPill(
+    playbackState: PlaybackUiState,
+    showProgressBar: Boolean,
+    onExpand: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val track = playbackState.currentTrack ?: return
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    val progress = remember(playbackState.positionMs, playbackState.durationMs) {
+        if (playbackState.durationMs > 0L) {
+            (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+            .pointerInput(track.id) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        when {
+                            dragOffsetX < -120f -> onSkipNext()
+                            dragOffsetX > 120f -> onSkipPrevious()
+                        }
+                        dragOffsetX = 0f
+                    },
+                    onDragCancel = { dragOffsetX = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-180f, 180f)
+                    },
+                )
+            },
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .clip(RoundedCornerShape(30.dp))
+                .clickable(onClick = onExpand)
+                .testTag("vox_mini_player"),
+            shape = RoundedCornerShape(30.dp),
+            color = VoxPalette.GlassFill,
+            border = BorderStroke(0.8.dp, VoxPalette.GlassBorder),
+            shadowElevation = 14.dp,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = if (showProgressBar) 5.dp else 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    VoxArtwork(
+                        artworkUri = track.artworkUriString,
+                        artworkResId = track.artworkResId,
+                        contentDescription = track.title,
+                        size = 42.dp,
+                        cornerRadius = 10.dp,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title.ifBlank { "Unknown track" },
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            ),
+                            color = VoxPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                        )
+                        val artistText = track.artist.ifBlank { "Local audio" }
+                        Text(
+                            text = artistText,
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = VoxPalette.TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier.testTag("vox_mini_play_pause"),
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.testTag("vox_mini_next"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = "Next track",
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+                if (showProgressBar && progress > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp)
+                            .padding(bottom = 3.dp)
+                            .height(2.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(2.dp)
+                                .clip(CircleShape)
+                                .background(VoxPalette.Accent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Oversized Apple Music–style header with Downloader, PDF, and optional `...` menu. */
+@Composable
+fun VoxTopHeader(
+    title: String,
+    subtitle: String? = null,
+    onOpenDownloader: () -> Unit,
+    onOpenPdf: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCustomize: (() -> Unit)? = null,
+    compact: Boolean = false,
+) {
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 18.dp, end = 8.dp, top = if (compact) 6.dp else 10.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = if (compact) {
+                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
+                } else {
+                    MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.8).sp,
+                    )
+                },
+                color = VoxPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank() && !compact) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VoxPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onOpenDownloader,
+                modifier = Modifier.testTag("vox_top_downloader"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(VoxPalette.Card),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = "Downloader",
+                        tint = VoxPalette.TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            IconButton(
+                onClick = onOpenPdf,
+                modifier = Modifier.testTag("vox_top_pdf"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(VoxPalette.Card),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PictureAsPdf,
+                        contentDescription = "PDF Reader",
+                        tint = VoxPalette.TextPrimary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.testTag("vox_top_more"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(VoxPalette.Card),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = "More options",
+                            tint = VoxPalette.TextPrimary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = VoxPalette.CardHigh,
+                ) {
+                    if (onCustomize != null) {
+                        DropdownMenuItem(
+                            text = { Text("Customize Home", color = VoxPalette.TextPrimary) },
+                            onClick = {
+                                menuExpanded = false
+                                onCustomize()
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("Settings", color = VoxPalette.TextPrimary) },
+                        onClick = {
+                            menuExpanded = false
+                            onOpenSettings()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VoxSectionHeader(
+    title: String,
+    subtitle: String? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.3).sp,
+                ),
+                color = VoxPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = VoxPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (actionLabel != null && onAction != null) {
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = VoxPalette.Accent,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun VoxArtwork(
+    artworkUri: String?,
+    artworkResId: Int? = null,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+    size: Dp? = null,
+    cornerRadius: Dp = 12.dp,
+    fallbackGradient: List<Color> = listOf(Color(0xFF2C2C2E), Color(0xFF141416)),
+) {
+    val model: Any? = artworkUri?.takeIf { it.isNotBlank() } ?: artworkResId?.takeIf { it != 0 }
+    val base = if (size != null) modifier.size(size) else modifier
+    Box(
+        modifier = base
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(Brush.linearGradient(fallbackGradient))
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(cornerRadius)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.MusicNote,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.45f),
+            modifier = Modifier.size(if (size != null) (size * 0.42f).coerceAtLeast(18.dp) else 28.dp),
+        )
+        if (model != null) {
+            AsyncImage(
+                model = model,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}

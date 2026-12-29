@@ -88,20 +88,28 @@ fun OpenTuneTheme(
     val expressive = expressiveLook()
     val context = LocalContext.current
 
+    val legacyIndigo = 0xFF6366F1.toInt()
+    val effectiveSeed = if (settings.seedColor == legacyIndigo) Color(0xFFFA243C) else Color(settings.seedColor)
     val generated = rememberDynamicColorScheme(
-        seedColor = seed ?: Color(settings.seedColor),
+        seedColor = seed ?: effectiveSeed,
         isDark = dark,
         isAmoled = settings.pureBlack,
         style = settings.paletteStyle.toPaletteStyle(),
     )
     val wallpaper = if (useWallpaper) wallpaperScheme(context, dark) else null
-    val accentSeed = seed ?: wallpaper?.primary ?: Color(settings.seedColor)
+    val accentSeed = seed ?: wallpaper?.primary ?: effectiveSeed
     val base = when {
         expressive -> remember(generated, accentSeed, dark) { expressiveScheme(generated, accentSeed, dark) }
         wallpaper != null -> wallpaper
         else -> generated
     }
-    val scheme = if (dark && settings.pureBlack) base.toPureBlack() else base
+    val scheme = if (dark && settings.pureBlack) base.toPureBlack().copy(
+        primary = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFA243C) else base.primary,
+        onPrimary = Color.White,
+        primaryContainer = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFF3A1019) else base.primaryContainer,
+        onPrimaryContainer = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFFDADE) else base.onPrimaryContainer,
+        tertiary = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFA243C) else base.tertiary,
+    ) else base
     val shapes = shapesFor(expressive)
 
     MaterialTheme(
@@ -125,21 +133,30 @@ fun OpenTuneTheme(
 @Composable
 fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false, active: Boolean = true, content: @Composable () -> Unit) {
     val expressive = expressiveLook()
-    val scheme = rememberDynamicColorScheme(
-        seedColor = seed ?: Color(settings.seedColor),
+    val legacyIndigo = 0xFF6366F1.toInt()
+    val voxAccent = Color(0xFFFA243C)
+    val effectiveSeed = seed ?: if (settings.seedColor == legacyIndigo) voxAccent else Color(settings.seedColor)
+    val rawScheme = rememberDynamicColorScheme(
+        seedColor = effectiveSeed,
         isDark = true,
-        isAmoled = settings.pureBlack,
-        // The Material look keeps the cover's own colour in the buttons over near-neutral
-        // backgrounds (Content), where Vibrant shifts the hue and tints the whole player.
+        isAmoled = true,
         style = if (expressive) PaletteStyle.Content else PaletteStyle.Vibrant,
     )
+    // Enforce crisp #000000 / #1C1C1E / #FA243C dark glass player tones so buttons & scrubber never drift purple/pink
+    val scheme = rawScheme.toPureBlack().copy(
+        primary = if (seed == null && settings.seedColor == legacyIndigo) voxAccent else rawScheme.primary,
+        onPrimary = Color.White,
+        primaryContainer = Color(0xFF2C2C2E),
+        onPrimaryContainer = Color.White,
+        secondary = Color.White,
+        tertiary = if (seed == null && settings.seedColor == legacyIndigo) voxAccent else rawScheme.primary,
+    )
     val amoled = settings.playerBackground == com.tanmaydatta.onecraft.data.settings.PlayerBackground.AMOLED
-    // Keep artwork-derived background tones even when the layout uses white controls.
     val playerScheme = if (neutral) scheme.copy(
         primary = Color.White, onPrimary = Color.Black, secondary = Color.White, tertiary = Color.White,
-        background = Color(0xFF202023), surface = Color(0xFF202023), onSurface = Color.White,
-        onBackground = Color.White, onSurfaceVariant = Color(0xFFCACACE),
-        surfaceContainer = Color(0xFF2B2B2E), surfaceContainerHigh = Color(0xFF36363A),
+        background = Color.Black, surface = Color.Black, onSurface = Color.White,
+        onBackground = Color.White, onSurfaceVariant = Color(0xFF9A9AA0),
+        surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF2C2C2E),
     ) else scheme
     MaterialTheme(
         colorScheme = if (!active) MaterialTheme.colorScheme else if (amoled) rememberSteadyScheme(playerScheme.toPureBlack()) else playerScheme.animated(),
@@ -151,23 +168,22 @@ fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false,
 }
 
 /**
- * Black backgrounds with neutral gray cards, so color comes only from the
- * accent and the artwork, never from tinted surfaces.
+ * OLED black backgrounds with Apple Music / Voxtrona neutral gray cards.
  */
 private fun ColorScheme.toPureBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
-    surfaceVariant = Color(0xFF242426),
+    surfaceVariant = Color(0xFF2C2C2E),
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0E0E0F),
-    surfaceContainer = Color(0xFF1B1B1D),
-    surfaceContainerHigh = Color(0xFF232325),
-    surfaceContainerHighest = Color(0xFF2D2D30),
-    onSurface = Color(0xFFF2F2F3),
-    onBackground = Color(0xFFF2F2F3),
+    surfaceContainerLow = Color(0xFF1C1C1E),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    onSurface = Color(0xFFFFFFFF),
+    onBackground = Color(0xFFFFFFFF),
     onSurfaceVariant = Color(0xFF9A9AA0),
-    outline = Color(0xFF4A4A4F),
-    outlineVariant = Color(0xFF2E2E32),
+    outline = Color(0xFF48484A),
+    outlineVariant = Color(0xFF2C2C2E),
 )
 
 /**

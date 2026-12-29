@@ -3163,7 +3163,7 @@ private fun StarButton(liked: Boolean, artworkUrl: String?, onClick: () -> Unit)
 }
 
 /** The filled heart's colour until (or unless) the cover gives one. */
-internal val LIKE_FALLBACK = Color(0xFFFF4D6D)
+internal val LIKE_FALLBACK = Color(0xFFFA243C)
 
 /** How strongly the like and more buttons beside the title tint what's behind them. */
 private const val PLAYER_BUTTON_TINT = 0.14f

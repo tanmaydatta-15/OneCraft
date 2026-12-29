@@ -186,32 +186,55 @@ fun DownloadsScreen(
         val seenNormKeys = mutableSetOf<String>()
         val seenDocKeys = mutableSetOf<String>()
 
-        fun markSeen(uri: String?, name: String, path: String? = null) {
+        val seenSizes = mutableSetOf<String>()
+
+        fun isGenericTitle(raw: String): Boolean {
+            val norm = normalizeDedupTitle(raw)
+            return norm.isBlank() ||
+                norm == "onecraft audio" ||
+                norm == "onecraft video" ||
+                norm == "onecraft download" ||
+                norm == "unknown" ||
+                norm == "audio" ||
+                norm == "video"
+        }
+
+        fun markSeen(uri: String?, name: String, path: String? = null, sizeBytes: Long = 0L, category: String = "") {
             if (!uri.isNullOrBlank()) seenUris += uri.lowercase(Locale.US)
             if (!path.isNullOrBlank()) {
                 seenUris += Uri.fromFile(File(path)).toString().lowercase(Locale.US)
                 seenNormKeys += normalizeDedupTitle(File(path).name)
             }
             val norm = normalizeDedupTitle(name)
-            if (norm.isNotBlank()) seenNormKeys += norm
+            if (norm.isNotBlank() && !isGenericTitle(name)) seenNormKeys += norm
+            if (sizeBytes > 10_000L && category.isNotBlank()) seenSizes += "$category:$sizeBytes"
         }
 
-        fun isSeen(uri: String?, name: String, path: String? = null): Boolean {
+        fun isSeen(uri: String?, name: String, path: String? = null, sizeBytes: Long = 0L, category: String = ""): Boolean {
             if (!uri.isNullOrBlank() && uri.lowercase(Locale.US) in seenUris) return true
             if (!path.isNullOrBlank() && Uri.fromFile(File(path)).toString().lowercase(Locale.US) in seenUris) return true
+            if (sizeBytes > 10_000L && category.isNotBlank() && "$category:$sizeBytes" in seenSizes) return true
             val norm = normalizeDedupTitle(name)
-            return norm.isNotBlank() && norm in seenNormKeys
+            if (norm.isNotBlank() && norm in seenNormKeys) return true
+            return false
         }
 
         tracks.filter { it.source == MediaSource.DOWNLOADED || it.source == MediaSource.EXPORTED }
-            .sortedByDescending { if (!it.artworkUriString.isNullOrBlank()) 1 else 0 }
+            .sortedWith(
+                compareByDescending<MediaTrack> { if (isGenericTitle(it.title)) 0 else 1 }
+                    .thenByDescending { if (!it.artworkUriString.isNullOrBlank()) 1 else 0 }
+            )
             .forEach { t ->
-                if (!isSeen(t.uriString, t.title)) {
-                    markSeen(t.uriString, t.title)
+                val cat = if (t.mediaType == MediaType.VIDEO) "Video" else "Audio"
+                if (isGenericTitle(t.title) && list.any { it.category == cat && t.sizeBytes > 10_000L && it.sizeBytes == t.sizeBytes }) {
+                    return@forEach
+                }
+                if (!isSeen(t.uriString, t.title, sizeBytes = t.sizeBytes, category = cat)) {
+                    markSeen(t.uriString, t.title, sizeBytes = t.sizeBytes, category = cat)
                     list += DownloadFileEntry(
                         id = "trk_${t.id}",
                         name = t.title,
-                        category = if (t.mediaType == MediaType.VIDEO) "Video" else "Audio",
+                        category = cat,
                         sizeBytes = t.sizeBytes,
                         sourceLabel = t.artist.ifBlank { "OneCraft Download" },
                         timestampMs = t.dateAdded,
@@ -224,20 +247,25 @@ fun DownloadsScreen(
 
         downloads.filter { it.status == JobStatus.COMPLETED }.forEach { dl ->
             val pathFromUri = dl.localUriString?.takeIf { it.startsWith("file://") }?.let { runCatching { Uri.parse(it).path }.getOrNull() }
-            if (!isSeen(dl.localUriString, dl.title, pathFromUri)) {
-                markSeen(dl.localUriString, dl.title, pathFromUri)
-                val fmtStr = dl.formatBadge ?: dl.preset.label
-                val isAudio = fmtStr.contains("MP3", true) ||
-                    fmtStr.contains("OPUS", true) ||
-                    fmtStr.contains("M4A", true) ||
-                    fmtStr.contains("FLAC", true) ||
-                    fmtStr.contains("Audio", true)
+            val fmtStr = dl.formatBadge ?: dl.preset.label
+            val isAudio = fmtStr.contains("MP3", true) ||
+                fmtStr.contains("OPUS", true) ||
+                fmtStr.contains("M4A", true) ||
+                fmtStr.contains("FLAC", true) ||
+                fmtStr.contains("Audio", true)
+            val cat = if (isAudio) "Audio" else "Video"
+            val sz = dl.totalBytes.coerceAtLeast(dl.downloadedBytes)
+            if (isGenericTitle(dl.title) && list.any { it.category == cat && sz > 10_000L && it.sizeBytes == sz }) {
+                return@forEach
+            }
+            if (!isSeen(dl.localUriString, dl.title, pathFromUri, sz, cat)) {
+                markSeen(dl.localUriString, dl.title, pathFromUri, sz, cat)
                 val host = runCatching { Uri.parse(dl.url).host?.removePrefix("www.") }.getOrNull() ?: "OneCraft"
                 list += DownloadFileEntry(
                     id = "dl_${dl.id}",
                     name = dl.title,
-                    category = if (isAudio) "Audio" else "Video",
-                    sizeBytes = dl.totalBytes.coerceAtLeast(dl.downloadedBytes),
+                    category = cat,
+                    sizeBytes = sz,
                     sourceLabel = "$host • ${dl.formatBadge ?: dl.preset.extension.uppercase()}",
                     timestampMs = dl.createdAt,
                     uriString = dl.localUriString.orEmpty(),
@@ -268,15 +296,15 @@ fun DownloadsScreen(
             val dlDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OneCraft")
             if (dlDir.exists() && dlDir.isDirectory) {
                 dlDir.listFiles()?.filter { it.isFile && !it.name.startsWith(".") && !it.name.endsWith(".part") && !it.name.endsWith(".meta.json") }?.forEach { file ->
-                    if (!isSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath)) {
-                        markSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath)
-                        val ext = file.extension.lowercase()
-                        val cat = when (ext) {
-                            "mp4", "mkv", "webm", "mov" -> "Video"
-                            "mp3", "m4a", "opus", "flac", "wav", "ogg" -> "Audio"
-                            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md" -> "Documents"
-                            else -> "Other"
-                        }
+                    val ext = file.extension.lowercase()
+                    val cat = when (ext) {
+                        "mp4", "mkv", "webm", "mov" -> "Video"
+                        "mp3", "m4a", "opus", "flac", "wav", "ogg" -> "Audio"
+                        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md" -> "Documents"
+                        else -> "Other"
+                    }
+                    if (!isSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath, file.length(), cat)) {
+                        markSeen(Uri.fromFile(file).toString(), file.name, file.absolutePath, file.length(), cat)
                         list += DownloadFileEntry(
                             id = "file_${file.absolutePath.hashCode()}",
                             name = file.name,
@@ -314,7 +342,7 @@ fun DownloadsScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("downloads_manager_screen"),
-        color = cs.background
+        color = Color(0xFF000000)
     ) {
         Column(
             modifier = Modifier
@@ -443,8 +471,8 @@ fun DownloadsScreen(
                     item(key = "dl_empty") {
                         Surface(
                             shape = RoundedCornerShape(22.dp),
-                            color = cs.surfaceContainerLow,
-                            border = BorderStroke(0.5.dp, cs.glassBorderColor()),
+                            color = Color(0xFF1C1C1E),
+                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 24.dp)
@@ -639,13 +667,13 @@ private fun ConcurrentDownloadTaskCard(
 
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = cs.surfaceContainerLow,
+        color = Color(0xFF1C1C1E),
         border = BorderStroke(
-            width = 1.dp,
+            width = 0.8.dp,
             color = when (task.status) {
                 JobStatus.FAILED -> cs.error.copy(alpha = 0.55f)
-                JobStatus.PAUSED -> cs.outlineVariant
-                else -> cs.primary.copy(alpha = 0.45f)
+                JobStatus.PAUSED -> Color.White.copy(alpha = 0.14f)
+                else -> Color(0xFFFA243C).copy(alpha = 0.45f)
             }
         ),
         modifier = Modifier
@@ -666,9 +694,9 @@ private fun ConcurrentDownloadTaskCard(
                 Surface(
                     shape = CircleShape,
                     color = when (task.status) {
-                        JobStatus.FAILED -> cs.errorContainer
-                        JobStatus.PAUSED -> cs.surfaceContainerHighest
-                        else -> cs.primaryContainer
+                        JobStatus.FAILED -> Color(0xFF3A1215)
+                        JobStatus.PAUSED -> Color(0xFF2C2C2E)
+                        else -> Color(0x33FA243C)
                     },
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -681,9 +709,9 @@ private fun ConcurrentDownloadTaskCard(
                             },
                             contentDescription = null,
                             tint = when (task.status) {
-                                JobStatus.FAILED -> cs.onErrorContainer
-                                JobStatus.PAUSED -> cs.onSurfaceVariant
-                                else -> cs.onPrimaryContainer
+                                JobStatus.FAILED -> cs.error
+                                JobStatus.PAUSED -> Color(0xFF9A9AA0)
+                                else -> Color(0xFFFA243C)
                             },
                             modifier = Modifier.size(20.dp)
                         )
@@ -811,8 +839,8 @@ private fun DownloadCompletedEntryCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = cs.surfaceContainerLow,
-        border = BorderStroke(0.5.dp, cs.glassBorderColor()),
+        color = Color(0xFF1C1C1E),
+        border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -847,7 +875,7 @@ private fun DownloadCompletedEntryCard(
             }
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = cs.primaryContainer.copy(alpha = 0.72f),
+                color = Color(0xFF2C2C2E),
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -859,7 +887,7 @@ private fun DownloadCompletedEntryCard(
                             else -> Icons.Rounded.InsertDriveFile
                         },
                         contentDescription = null,
-                        tint = cs.onPrimaryContainer,
+                        tint = Color(0xFFFA243C),
                         modifier = Modifier.size(22.dp)
                     )
                     if (!entry.thumbnailUrl.isNullOrBlank()) {
