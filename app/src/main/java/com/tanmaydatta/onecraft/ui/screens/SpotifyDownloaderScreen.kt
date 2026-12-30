@@ -115,8 +115,10 @@ import kotlinx.coroutines.launch
 
 private val SpotifyGreen: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.accent
 private val SpotifySoftGreen: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.accentSoft
-private val WarningBgLight = Color(0xFF281D0C)
-private val WarningFgLight = Color(0xFFFFC15E)
+private val WarningBgLight: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() =
+    if (com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.isDark) Color(0xFF281D0C) else Color(0xFFFFF4E0)
+private val WarningFgLight: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() =
+    if (com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.isDark) Color(0xFFFFC15E) else Color(0xFF8A4B00)
 private val DlScreenBg: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.bg
 private val DlScreenCard: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.card
 private val DlScreenCardHigh: Color @Composable @androidx.compose.runtime.ReadOnlyComposable get() = com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette.current.cardHigh

@@ -75,8 +75,10 @@ fun VoxtronaLibraryScreen(
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     onPlayTracks: (MediaTrack, List<MediaTrack>) -> Unit,
+    playlistCoverVersion: Int = 0,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val audioTracks = remember(tracks) {
         com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks(tracks.filter { it.mediaType == MediaType.AUDIO })
     }
@@ -440,13 +442,16 @@ fun VoxtronaLibraryScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(playlists, key = { "pl_${it.id}" }) { pl ->
+                            val customCover = remember(pl.id, playlistCoverVersion) {
+                                loadCustomPlaylistCoverUri(context, pl.id)
+                            }
                             Column(
                                 modifier = Modifier
                                     .width(136.dp)
                                     .clickable { onOpenPlaylist(pl.id.toString()) },
                             ) {
                                 VoxArtwork(
-                                    artworkUri = pl.tracks.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
+                                    artworkUri = customCover ?: pl.tracks.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
                                     artworkResId = pl.coverResId,
                                     contentDescription = pl.name,
                                     size = 136.dp,

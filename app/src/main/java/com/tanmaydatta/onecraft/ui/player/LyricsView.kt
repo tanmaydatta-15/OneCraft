@@ -616,10 +616,22 @@ private fun SyncedLyrics(
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
         ) {
             AssistChip(
-                onClick = { following = true },
+                onClick = {
+                    haptics.tick()
+                    following = true
+                },
                 label = { Text("Back to the music") },
+                shape = CircleShape,
+                border = androidx.compose.foundation.BorderStroke(
+                    width = 0.7.dp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                ),
                 leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Sync), null, Modifier.size(18.dp)) },
-                colors = AssistChipDefaults.assistChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
+                colors = AssistChipDefaults.assistChipColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.86f),
+                    labelColor = MaterialTheme.colorScheme.onSurface,
+                    leadingIconContentColor = MaterialTheme.colorScheme.primary,
+                ),
             )
         }
         AnimatedVisibility(

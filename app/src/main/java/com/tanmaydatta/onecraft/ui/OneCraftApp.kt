@@ -240,6 +240,7 @@ fun OneCraftApp(
     var showArtistsLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var showAlbumsLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var activeLocalPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
+    var playlistCoverVersion by remember { mutableStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
     var startupCrashLog by remember { mutableStateOf<String?>(null) }
 
@@ -674,6 +675,7 @@ fun OneCraftApp(
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
                                             onPlayTracks = viewModel::playTrack,
+                                            playlistCoverVersion = playlistCoverVersion,
                                         )
                                     }
 
@@ -824,6 +826,11 @@ fun OneCraftApp(
                     tracks = tracks,
                     contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
                     onPlayTrack = viewModel::playTrack,
+                    onPlayNext = viewModel::playNextInQueue,
+                    onToggleLike = viewModel::toggleLike,
+                    onAddToPlaylist = viewModel::openPlaylistPickerForTrack,
+                    onEditTags = { track -> viewModel.openTagEditor(track) },
+                    onShareTrack = viewModel::shareTrack,
                     onBack = { showArtistsLibraryScreen = false },
                 )
             }
@@ -838,27 +845,56 @@ fun OneCraftApp(
                     tracks = tracks,
                     contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
                     onPlayTrack = viewModel::playTrack,
+                    onPlayNext = viewModel::playNextInQueue,
+                    onToggleLike = viewModel::toggleLike,
+                    onAddToPlaylist = viewModel::openPlaylistPickerForTrack,
+                    onEditTags = { track -> viewModel.openTagEditor(track) },
+                    onShareTrack = viewModel::shareTrack,
                     onBack = { showAlbumsLibraryScreen = false },
                 )
             }
 
-            // Full-Screen Local Playlist Overlay
+            // Full-Screen Playlist Detail Overlay (Room playlists open dedicated editor-ready screen)
             AnimatedVisibility(
                 visible = activeLocalPlaylistId != null && !uiState.isInPipMode,
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it })
             ) {
                 activeLocalPlaylistId?.let { plId ->
-                    val plActions = remember(tracks, currentTrackId, isPlaying) {
-                        OpenTuneBackendBridge.songActions(viewModel, tracks)
+                    val roomPlaylist = plId.toLongOrNull()?.let { numericId ->
+                        playlists.firstOrNull { it.id == numericId }
                     }
-                    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        LocalPlaylistScreen(
-                            id = plId,
+                    if (roomPlaylist != null) {
+                        com.tanmaydatta.onecraft.ui.music.RoomPlaylistDetailScreen(
+                            playlist = roomPlaylist,
                             contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
-                            actions = plActions,
+                            onPlayTrack = viewModel::playTrack,
+                            onPlayNext = viewModel::playNextInQueue,
+                            onToggleLike = viewModel::toggleLike,
+                            onEditTags = { track -> viewModel.openTagEditor(track) },
+                            onShareTrack = viewModel::shareTrack,
+                            onRenamePlaylist = { id, newName ->
+                                val currentIds = roomPlaylist.tracks.map { it.id }
+                                viewModel.savePlaylistEditor(id, newName, currentIds)
+                            },
+                            onRemoveTrack = viewModel::removeTrackFromPlaylist,
+                            onOpenFullEditor = viewModel::openEditPlaylistEditor,
+                            onDeletePlaylist = viewModel::deletePlaylist,
+                            onCoverChanged = { playlistCoverVersion++ },
                             onBack = { activeLocalPlaylistId = null },
                         )
+                    } else {
+                        val plActions = remember(tracks, currentTrackId, isPlaying) {
+                            OpenTuneBackendBridge.songActions(viewModel, tracks)
+                        }
+                        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                            LocalPlaylistScreen(
+                                id = plId,
+                                contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                                actions = plActions,
+                                onBack = { activeLocalPlaylistId = null },
+                            )
+                        }
                     }
                 }
             }

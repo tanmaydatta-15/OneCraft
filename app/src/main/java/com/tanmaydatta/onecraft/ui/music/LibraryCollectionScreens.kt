@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,12 +26,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,10 +52,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +65,8 @@ import com.tanmaydatta.onecraft.data.model.MediaType
 import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
 import com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks
 import com.tanmaydatta.onecraft.ui.component.formatDuration
+import com.tanmaydatta.onecraft.ui.components.Haptics
+import com.tanmaydatta.onecraft.ui.components.rememberHaptics
 import java.util.Locale
 
 private data class ArtistCollection(
@@ -87,6 +90,11 @@ fun LibraryArtistsScreen(
     tracks: List<MediaTrack>,
     contentPadding: PaddingValues,
     onPlayTrack: (MediaTrack, List<MediaTrack>) -> Unit,
+    onPlayNext: (MediaTrack) -> Unit = {},
+    onToggleLike: (MediaTrack) -> Unit = {},
+    onAddToPlaylist: (MediaTrack) -> Unit = {},
+    onEditTags: (MediaTrack) -> Unit = {},
+    onShareTrack: (MediaTrack) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -119,11 +127,7 @@ fun LibraryArtistsScreen(
     }
 
     BackHandler {
-        if (selectedArtist != null) {
-            selectedArtistName = null
-        } else {
-            onBack()
-        }
+        if (selectedArtist != null) selectedArtistName = null else onBack()
     }
 
     val filteredArtists = remember(artists, searchQuery) {
@@ -140,6 +144,11 @@ fun LibraryArtistsScreen(
             tracks = selectedArtist.tracks,
             contentPadding = contentPadding,
             onPlayTrack = onPlayTrack,
+            onPlayNext = onPlayNext,
+            onToggleLike = onToggleLike,
+            onAddToPlaylist = onAddToPlaylist,
+            onEditTags = onEditTags,
+            onShareTrack = onShareTrack,
             onBack = { selectedArtistName = null },
             testTag = "library_artist_detail_screen",
             modifier = modifier,
@@ -237,6 +246,11 @@ fun LibraryAlbumsScreen(
     tracks: List<MediaTrack>,
     contentPadding: PaddingValues,
     onPlayTrack: (MediaTrack, List<MediaTrack>) -> Unit,
+    onPlayNext: (MediaTrack) -> Unit = {},
+    onToggleLike: (MediaTrack) -> Unit = {},
+    onAddToPlaylist: (MediaTrack) -> Unit = {},
+    onEditTags: (MediaTrack) -> Unit = {},
+    onShareTrack: (MediaTrack) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -280,11 +294,7 @@ fun LibraryAlbumsScreen(
     }
 
     BackHandler {
-        if (selectedAlbum != null) {
-            selectedAlbumName = null
-        } else {
-            onBack()
-        }
+        if (selectedAlbum != null) selectedAlbumName = null else onBack()
     }
 
     val filteredAlbums = remember(albums, searchQuery) {
@@ -304,6 +314,11 @@ fun LibraryAlbumsScreen(
             tracks = selectedAlbum.tracks,
             contentPadding = contentPadding,
             onPlayTrack = onPlayTrack,
+            onPlayNext = onPlayNext,
+            onToggleLike = onToggleLike,
+            onAddToPlaylist = onAddToPlaylist,
+            onEditTags = onEditTags,
+            onShareTrack = onShareTrack,
             onBack = { selectedAlbumName = null },
             testTag = "library_album_detail_screen",
             modifier = modifier,
@@ -491,10 +506,16 @@ private fun CollectionDetailView(
     tracks: List<MediaTrack>,
     contentPadding: PaddingValues,
     onPlayTrack: (MediaTrack, List<MediaTrack>) -> Unit,
+    onPlayNext: (MediaTrack) -> Unit,
+    onToggleLike: (MediaTrack) -> Unit,
+    onAddToPlaylist: (MediaTrack) -> Unit,
+    onEditTags: (MediaTrack) -> Unit,
+    onShareTrack: (MediaTrack) -> Unit,
     onBack: () -> Unit,
     testTag: String,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = rememberHaptics()
     val accent = VoxPalette.Accent
     val tintTop = lerp(VoxPalette.Bg, accent, if (VoxPalette.IsDark) 0.28f else 0.14f)
 
@@ -551,7 +572,10 @@ private fun CollectionDetailView(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Button(
-                        onClick = { tracks.firstOrNull()?.let { onPlayTrack(it, tracks) } },
+                        onClick = {
+                            haptics.pattern(Haptics.Pattern.PLAY)
+                            tracks.firstOrNull()?.let { onPlayTrack(it, tracks) }
+                        },
                         enabled = tracks.isNotEmpty(),
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
@@ -566,6 +590,7 @@ private fun CollectionDetailView(
                     }
                     FilledTonalButton(
                         onClick = {
+                            haptics.pattern(Haptics.Pattern.SHUFFLE)
                             val shuffled = tracks.shuffled()
                             shuffled.firstOrNull()?.let { onPlayTrack(it, shuffled) }
                         },
@@ -586,11 +611,15 @@ private fun CollectionDetailView(
         }
 
         itemsIndexed(tracks, key = { _, t -> "detail_trk_${t.id}" }) { idx, track ->
+            var menuExpanded by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onPlayTrack(track, tracks) }
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .clickable {
+                        haptics.tick()
+                        onPlayTrack(track, tracks)
+                    }
+                    .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
@@ -624,6 +653,47 @@ private fun CollectionDetailView(
                         color = VoxPalette.TextTertiary,
                     )
                 }
+                Box {
+                    IconButton(
+                        onClick = {
+                            haptics.tick()
+                            menuExpanded = true
+                        },
+                        modifier = Modifier.testTag("collection_song_menu_${idx}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "Song actions for ${track.title}",
+                            tint = VoxPalette.TextSecondary,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = VoxPalette.CardHigh,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Play next", color = VoxPalette.TextPrimary) },
+                            onClick = { menuExpanded = false; haptics.tick(); onPlayNext(track) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(if (track.isLiked) "Remove from Favorites" else "Add to Favorites", color = VoxPalette.TextPrimary) },
+                            onClick = { menuExpanded = false; haptics.pattern(if (track.isLiked) Haptics.Pattern.OFF else Haptics.Pattern.LIKE); onToggleLike(track) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add to playlist", color = VoxPalette.TextPrimary) },
+                            onClick = { menuExpanded = false; haptics.tick(); onAddToPlaylist(track) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Edit tags", color = VoxPalette.TextPrimary) },
+                            onClick = { menuExpanded = false; haptics.tick(); onEditTags(track) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Share", color = VoxPalette.TextPrimary) },
+                            onClick = { menuExpanded = false; haptics.tick(); onShareTrack(track) },
+                        )
+                    }
+                }
             }
             if (idx < tracks.lastIndex) {
                 HorizontalDivider(
@@ -638,7 +708,7 @@ private fun CollectionDetailView(
 
 @Composable
 private fun EmptyCollectionState(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     message: String,
 ) {

@@ -83,6 +83,7 @@ fun VoxtronaRadioScreen(
     val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks } }
     val stationArt = remember(audioTracks) { audioTracks.filter { !it.artworkUriString.isNullOrBlank() }.take(4) }
     val songStations = remember(audioTracks) { audioTracks.shuffled().take(10) }
+    val haptics = com.tanmaydatta.onecraft.ui.components.rememberHaptics()
 
     Column(
         modifier = modifier
@@ -113,6 +114,7 @@ fun VoxtronaRadioScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp)
                         .clickable {
+                            haptics.pattern(com.tanmaydatta.onecraft.ui.components.Haptics.Pattern.SHUFFLE)
                             val queue = audioTracks.shuffled()
                             queue.firstOrNull()?.let { onPlayTrack(it, queue) }
                         }
@@ -127,8 +129,8 @@ fun VoxtronaRadioScreen(
                                 Brush.linearGradient(
                                     listOf(
                                         radioAccent,
-                                        lerp(radioAccent, Color.Black, 0.56f),
-                                        Color(0xFF1C1C1E),
+                                        lerp(radioAccent, Color.Black, 0.42f),
+                                        lerp(radioAccent, Color.Black, if (VoxPalette.IsDark) 0.72f else 0.62f),
                                     ),
                                 ),
                             ),
@@ -257,6 +259,7 @@ fun VoxtronaRadioScreen(
                                     modifier = Modifier
                                         .width(134.dp)
                                         .clickable {
+                                            haptics.tick()
                                             val seedArtist = track.artist
                                             val related = audioTracks.filter {
                                                 it.id == track.id ||
@@ -312,6 +315,7 @@ fun VoxtronaRadioScreen(
                     pair.forEach { mood ->
                         Surface(
                             onClick = {
+                                haptics.tick()
                                 val matched = audioTracks.filter {
                                     it.moodTag.contains(mood.title, ignoreCase = true) ||
                                         it.genre.contains(mood.title, ignoreCase = true)

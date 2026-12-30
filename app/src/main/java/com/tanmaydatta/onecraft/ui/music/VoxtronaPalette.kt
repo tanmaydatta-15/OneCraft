@@ -1,8 +1,13 @@
 package com.tanmaydatta.onecraft.ui.music
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -35,6 +40,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -67,8 +73,12 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tanmaydatta.onecraft.playback.PlaybackUiState
 import androidx.compose.runtime.ReadOnlyComposable
+import com.tanmaydatta.onecraft.ui.component.formatDuration
 import com.tanmaydatta.onecraft.ui.component.stripCodecSuffixes
+import com.tanmaydatta.onecraft.ui.components.Haptics
+import com.tanmaydatta.onecraft.ui.components.rememberHaptics
 import com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Theme-reactive OneCraft palette backed by [LocalOneCraftPalette]. */
@@ -225,7 +235,14 @@ fun VoxMiniPlayerPill(
     modifier: Modifier = Modifier,
 ) {
     val track = playbackState.currentTrack ?: return
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
+    val haptics = rememberHaptics()
+    var rawDragOffsetX by remember { mutableFloatStateOf(0f) }
+    var crossedSkipThreshold by remember { mutableStateOf(false) }
+    val dragOffsetX by animateFloatAsState(
+        targetValue = rawDragOffsetX,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "miniPlayerDragX",
+    )
     val progress = remember(playbackState.positionMs, playbackState.durationMs) {
         if (playbackState.durationMs > 0L) {
             (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -233,38 +250,84 @@ fun VoxMiniPlayerPill(
             0f
         }
     }
+    val remainingMs = (playbackState.durationMs - playbackState.positionMs).coerceAtLeast(0L)
+    val swipeDirectionAlpha = (abs(dragOffsetX) / 115f).coerceIn(0f, 1f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp)
-            .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
-            .pointerInput(track.id) {
-                detectHorizontalDragGestures(
-                    onDragEnd = {
-                        when {
-                            dragOffsetX < -120f -> onSkipNext()
-                            dragOffsetX > 120f -> onSkipPrevious()
-                        }
-                        dragOffsetX = 0f
-                    },
-                    onDragCancel = { dragOffsetX = 0f },
-                    onHorizontalDrag = { _, dragAmount ->
-                        dragOffsetX = (dragOffsetX + dragAmount).coerceIn(-180f, 180f)
-                    },
-                )
-            },
+            .padding(horizontal = 14.dp),
     ) {
+        // Subtle peeking skip icon while swiping horizontally
+        if (abs(dragOffsetX) > 12f) {
+            Box(
+                modifier = Modifier
+                    .align(if (dragOffsetX < 0f) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 18.dp)
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(VoxPalette.Accent.copy(alpha = 0.2f + 0.65f * swipeDirectionAlpha)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (dragOffsetX < 0f) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
+                    contentDescription = null,
+                    tint = if (swipeDirectionAlpha > 0.7f) VoxPalette.OnAccent else VoxPalette.TextPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 60.dp)
+                .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
+                .pointerInput(track.id) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            when {
+                                rawDragOffsetX < -110f -> {
+                                    haptics.pattern(Haptics.Pattern.NEXT)
+                                    onSkipNext()
+                                }
+                                rawDragOffsetX > 110f -> {
+                                    haptics.pattern(Haptics.Pattern.PREVIOUS)
+                                    onSkipPrevious()
+                                }
+                            }
+                            rawDragOffsetX = 0f
+                            crossedSkipThreshold = false
+                        },
+                        onDragCancel = {
+                            rawDragOffsetX = 0f
+                            crossedSkipThreshold = false
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            val next = (rawDragOffsetX + dragAmount).coerceIn(-165f, 165f)
+                            val crossedNow = abs(next) >= 110f
+                            if (crossedNow && !crossedSkipThreshold) {
+                                haptics.tick()
+                            }
+                            crossedSkipThreshold = crossedNow
+                            rawDragOffsetX = next
+                        },
+                    )
+                }
                 .clip(RoundedCornerShape(30.dp))
-                .clickable(onClick = onExpand)
+                .clickable(
+                    onClick = {
+                        haptics.tick()
+                        onExpand()
+                    },
+                )
                 .testTag("vox_mini_player"),
             shape = RoundedCornerShape(30.dp),
             color = VoxPalette.GlassFill,
-            border = BorderStroke(0.8.dp, VoxPalette.GlassBorder),
+            border = BorderStroke(
+                width = 0.85.dp,
+                color = if (crossedSkipThreshold) VoxPalette.Accent.copy(alpha = 0.65f) else VoxPalette.GlassBorder,
+            ),
             shadowElevation = 14.dp,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -275,36 +338,59 @@ fun VoxMiniPlayerPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    VoxArtwork(
-                        artworkUri = track.artworkUriString,
-                        artworkResId = track.artworkResId,
-                        contentDescription = track.title,
-                        size = 42.dp,
-                        cornerRadius = 10.dp,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = track.title.ifBlank { "Unknown track" },
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            ),
-                            color = VoxPalette.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
-                        )
-                        val artistText = stripCodecSuffixes(track.artist).ifBlank { "Local audio" }
-                        Text(
-                            text = artistText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                            color = VoxPalette.TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    AnimatedContent(
+                        targetState = track,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        contentKey = { it.id },
+                        label = "miniPlayerArt",
+                    ) { active ->
+                        VoxArtwork(
+                            artworkUri = active.artworkUriString,
+                            artworkResId = active.artworkResId,
+                            contentDescription = active.title,
+                            size = 42.dp,
+                            cornerRadius = 10.dp,
                         )
                     }
+                    AnimatedContent(
+                        targetState = track,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        contentKey = { it.id },
+                        label = "miniPlayerMeta",
+                        modifier = Modifier.weight(1f),
+                    ) { active ->
+                        Column {
+                            Text(
+                                text = active.title.ifBlank { "Unknown track" },
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                ),
+                                color = VoxPalette.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
+                            )
+                            val artistText = stripCodecSuffixes(active.artist).ifBlank { "Local audio" }
+                            val metaLine = if (showProgressBar && playbackState.durationMs > 0L) {
+                                "$artistText • -${formatDuration(remainingMs)}"
+                            } else {
+                                artistText
+                            }
+                            Text(
+                                text = metaLine,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                color = VoxPalette.TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                     IconButton(
-                        onClick = onTogglePlayPause,
+                        onClick = {
+                            haptics.pattern(if (playbackState.isPlaying) Haptics.Pattern.PAUSE else Haptics.Pattern.PLAY)
+                            onTogglePlayPause()
+                        },
                         modifier = Modifier.testTag("vox_mini_play_pause"),
                     ) {
                         Icon(
@@ -315,7 +401,10 @@ fun VoxMiniPlayerPill(
                         )
                     }
                     IconButton(
-                        onClick = onSkipNext,
+                        onClick = {
+                            haptics.pattern(Haptics.Pattern.NEXT)
+                            onSkipNext()
+                        },
                         modifier = Modifier.testTag("vox_mini_next"),
                     ) {
                         Icon(
