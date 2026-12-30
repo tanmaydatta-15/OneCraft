@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 enum class MusicSourceKind(val label: String) {
     LOCAL("Local"),
     YOUTUBE_MUSIC("YouTube Music"),
+    YOUTUBE("YouTube"),
     SPOTIFY("Spotify"),
     APPLE_MUSIC("Apple Music"),
 }
@@ -73,8 +74,43 @@ object MusicSourceApis {
         results
     }
 
+    private val nonMusicNoiseRegex = Regex(
+        """\b(vlog|reaction|podcast|interview|full\s+movie|trailer|live\s+stream|livestream|q&a|unboxing|gameplay|walkthrough)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+
     suspend fun searchYouTubeMusic(query: String, limit: Int = 8): List<OnlineMusicTrack> =
         withContext(Dispatchers.IO) {
+            val fromMusicSongs = runCatching {
+                val extractor = ServiceList.YouTube.getSearchExtractor(
+                    query,
+                    listOf("music_songs"),
+                    "",
+                )
+                extractor.fetchPage()
+                val info = SearchInfo.getInfo(extractor)
+                info.relatedItems
+                    .filterIsInstance<StreamInfoItem>()
+                    .filter { !it.isShortFormContent && it.duration != -1L }
+                    .take(limit)
+                    .map { item ->
+                        val url = item.url.orEmpty()
+                        val videoId = extractYouTubeId(url) ?: url.hashCode().toString()
+                        val thumb = item.thumbnails.maxByOrNull { it.height }?.url
+                        OnlineMusicTrack(
+                            id = "yt:$videoId",
+                            title = item.name.orEmpty().ifBlank { "Untitled" },
+                            artist = item.uploaderName.orEmpty().ifBlank { "YouTube Music" },
+                            artworkUrl = thumb,
+                            durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
+                            source = MusicSourceKind.YOUTUBE_MUSIC,
+                            sourceUrl = url,
+                            isVideo = false,
+                        )
+                    }
+            }.getOrDefault(emptyList())
+            if (fromMusicSongs.isNotEmpty()) return@withContext fromMusicSongs
+
             runCatching {
                 val extractor = ServiceList.YouTube.getSearchExtractor(
                     query,
@@ -85,6 +121,13 @@ object MusicSourceApis {
                 val info = SearchInfo.getInfo(extractor)
                 info.relatedItems
                     .filterIsInstance<StreamInfoItem>()
+                    .filter { item ->
+                        val title = item.name.orEmpty()
+                        val durSec = item.duration
+                        durSec in 1L..720L &&
+                            !item.isShortFormContent &&
+                            !nonMusicNoiseRegex.containsMatchIn(title)
+                    }
                     .take(limit)
                     .map { item ->
                         val url = item.url.orEmpty()
@@ -96,9 +139,9 @@ object MusicSourceApis {
                             artist = item.uploaderName.orEmpty().ifBlank { "YouTube" },
                             artworkUrl = thumb,
                             durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
-                            source = MusicSourceKind.YOUTUBE_MUSIC,
+                            source = MusicSourceKind.YOUTUBE,
                             sourceUrl = url,
-                            isVideo = false,
+                            isVideo = true,
                         )
                     }
             }.getOrDefault(emptyList())

@@ -220,32 +220,12 @@ fun FormatSelectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xF0141416),
-        contentColor = Color.White,
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = Color.Black.copy(alpha = 0.55f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
-        MaterialTheme(
-            colorScheme = androidx.compose.material3.darkColorScheme(
-                primary = Color(0xFFFA243C),
-                onPrimary = Color.White,
-                primaryContainer = Color(0x33FA243C),
-                onPrimaryContainer = Color(0xFFFFD9DE),
-                secondaryContainer = Color(0xFF2C2C2E),
-                onSecondaryContainer = Color.White,
-                background = Color(0xFF000000),
-                onBackground = Color.White,
-                surface = Color(0xFF141416),
-                onSurface = Color.White,
-                surfaceVariant = Color(0xFF1C1C1E),
-                onSurfaceVariant = Color(0xFF9A9AA0),
-                surfaceContainerLow = Color(0xFF141416),
-                surfaceContainer = Color(0xFF1C1C1E),
-                surfaceContainerHigh = Color(0xFF2C2C2E),
-                outline = Color(0xFF3A3A3C),
-                outlineVariant = Color(0xFF2C2C2E),
-            )
-        ) {
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

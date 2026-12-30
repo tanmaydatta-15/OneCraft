@@ -13,12 +13,12 @@ const val TRANSPORT_FADE_MIN_MS = 0
 const val TRANSPORT_FADE_MAX_MS = 500
 
 val SEED_COLORS: List<Int> = listOf(
-    0xFF6366F1.toInt(),
-    0xFFEF4444.toInt(),
-    0xFFF59E0B.toInt(),
-    0xFF10B981.toInt(),
+    0xFFFA243C.toInt(),
+    0xFF0A84FF.toInt(),
+    0xFF30D158.toInt(),
+    0xFFFF9F0A.toInt(),
+    0xFFBF5AF2.toInt(),
     0xFF06B6D4.toInt(),
-    0xFF8B5CF6.toInt(),
     0xFFEC4899.toInt(),
 )
 

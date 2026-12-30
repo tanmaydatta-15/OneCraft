@@ -144,6 +144,7 @@ internal fun LazyListScope.localVideoWatchItems(
         ) {
             LazyRow(
                 modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(end = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

@@ -176,56 +176,49 @@ fun SongMenuSheet(
             Spacer(Modifier.size(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.68f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    com.tanmaydatta.onecraft.ui.component.stripCodecSuffixes(song.artist).ifBlank { song.artist },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        // The four things done most often, one tap each.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            QuickAction(if (isLiked) com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Favorite) else com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.FavoriteBorder), if (isLiked) "Liked" else "Like", active = isLiked, tint = tint) {
+        // Three balanced quick-action pills for ALL tracks: Like, Share, Playlist.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            QuickAction(
+                icon = if (isLiked) com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Favorite) else com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.FavoriteBorder),
+                label = if (isLiked) "Liked" else "Like",
+                active = isLiked,
+                tint = tint,
+                modifier = Modifier.weight(1f),
+            ) {
                 LibraryStore.setLiked(song, !isLiked)
             }
-            val isOnlineHttp = song.playbackSourceId?.startsWith("http", ignoreCase = true) == true &&
-                !com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.isLocalOrDownloaded(song)
-            if (!local || isOnlineHttp) {
-                val (icon, label) = when (download?.state) {
-                    DownloadState.DONE -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DeleteOutline) to "Remove"
-                    DownloadState.QUEUED -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close) to when (Downloads.waitReason(context, download)) {
-                        Downloads.WaitReason.WIFI -> "Needs Wi-Fi"
-                        Downloads.WaitReason.STORAGE -> "Needs space"
-                        Downloads.WaitReason.RETRYING -> "Retrying"
-                        null -> "Waiting"
-                    }
-                    DownloadState.DOWNLOADING -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close) to "${(download.progress * 100).toInt()}%"
-                    DownloadState.FAILED -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download) to "Retry"
-                    null -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download) to "Download"
-                }
-                val ring = when (download?.state) {
-                    DownloadState.DOWNLOADING -> download.progress
-                    DownloadState.QUEUED -> -1f
-                    else -> null
-                }
-                QuickAction(icon, label, active = download?.state == DownloadState.DONE, tint = tint, progress = ring) {
-                    if (local && isOnlineHttp) {
-                        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestDownload(song)
-                        close()
-                    } else {
-                        when (download?.state) {
-                            DownloadState.DONE, DownloadState.QUEUED, DownloadState.DOWNLOADING -> Downloads.remove(context, song.videoId)
-                            DownloadState.FAILED -> Downloads.retry(context, song.videoId)
-                            null -> { Downloads.enqueue(context, song); fromList?.keepPicked(listOf(song)) }
-                        }
-                    }
-                }
+            QuickAction(
+                icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Share),
+                label = "Share",
+                active = false,
+                tint = tint,
+                modifier = Modifier.weight(1f),
+            ) {
+                val (at, length) = actions?.progressOf?.invoke(song) ?: (0L to 0L)
+                com.tanmaydatta.onecraft.ui.share.ShareCard.share(context, song, at, length)
+                close()
             }
-            QuickAction(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.PlaylistAdd), "Playlist", active = false, tint = tint) { pickPlaylist = true }
-            if (!local) {
-                QuickAction(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Share), "Share", active = false, tint = tint) {
-                    // The link goes with a picture of the song, like a now-playing card.
-                    val (at, length) = actions?.progressOf?.invoke(song) ?: (0L to 0L)
-                    com.tanmaydatta.onecraft.ui.share.ShareCard.share(context, song, at, length)
-                    close()
-                }
-            }
+            QuickAction(
+                icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.PlaylistAdd),
+                label = "Playlist",
+                active = false,
+                tint = tint,
+                modifier = Modifier.weight(1f),
+            ) { pickPlaylist = true }
         }
         MenuGroupBreak()
     }
@@ -233,7 +226,40 @@ fun SongMenuSheet(
         // Menu picks play the card out as they act.
         val card = LocalFloatingCard.current
         val close: () -> Unit = { card?.close() ?: onDismiss() }
+        val isOnlineHttp = song.playbackSourceId?.startsWith("http", ignoreCase = true) == true &&
+            !com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.isLocalOrDownloaded(song)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (!local || isOnlineHttp) {
+                val (dlIcon, dlLabel) = when (download?.state) {
+                    DownloadState.DONE -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DeleteOutline) to "Remove download"
+                    DownloadState.QUEUED -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close) to "Cancel download"
+                    DownloadState.DOWNLOADING -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close) to "Downloading ${(download.progress * 100).toInt()}%"
+                    DownloadState.FAILED -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download) to "Retry download"
+                    null -> com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download) to "Download"
+                }
+                MenuRow(dlIcon, dlLabel) {
+                    if (local && isOnlineHttp) {
+                        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestDownload(song)
+                        close()
+                    } else {
+                        when (download?.state) {
+                            DownloadState.DONE, DownloadState.QUEUED, DownloadState.DOWNLOADING -> Downloads.remove(context, song.videoId)
+                            DownloadState.FAILED -> Downloads.retry(context, song.videoId)
+                            null -> {
+                                com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.requestDownload(song)
+                                fromList?.keepPicked(listOf(song))
+                            }
+                        }
+                        close()
+                    }
+                }
+                if (download?.state != DownloadState.DONE) {
+                    MenuRow(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download), "Download with options…") {
+                        com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge.configureDownload(song)
+                        close()
+                    }
+                }
+            }
             if (!local && download != null) {
                 val downloading = download.state == DownloadState.QUEUED || download.state == DownloadState.DOWNLOADING
                 // What the saved copy is (format, quality, where it came from), or how far its lossless replacement is.
@@ -503,10 +529,11 @@ private fun QuickAction(
     label: String,
     active: Boolean,
     tint: com.tanmaydatta.onecraft.ui.player.SheetTint,
+    modifier: Modifier = Modifier,
     progress: Float? = null,
     onClick: () -> Unit,
 ) {
-    val accent = Color(0xFFFA243C)
+    val accent = MaterialTheme.colorScheme.primary
     val track = Color.White.copy(alpha = 0.16f)
     val container = if (active) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.12f)
     val shown by androidx.compose.animation.core.animateFloatAsState((progress ?: 0f).coerceIn(0f, 1f), androidx.compose.animation.core.tween(300), label = "downloadRing")
@@ -516,8 +543,7 @@ private fun QuickAction(
             .animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1_200, easing = androidx.compose.animation.core.LinearEasing)), label = "downloadWaitSpin")
     } else null
     Column(
-        Modifier
-            .width(82.dp)
+        modifier
             .clip(RoundedCornerShape(16.dp))
             .background(container)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)

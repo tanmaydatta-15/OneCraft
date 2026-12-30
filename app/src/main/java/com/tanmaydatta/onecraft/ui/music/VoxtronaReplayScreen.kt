@@ -46,7 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
 import com.tanmaydatta.onecraft.data.model.MediaTrack
+import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -182,7 +184,7 @@ fun VoxtronaReplayScreen(
                                     shape = CircleShape,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = VoxPalette.Accent,
-                                        contentColor = Color.White,
+                                        contentColor = VoxPalette.OnAccent,
                                     ),
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -203,12 +205,17 @@ fun VoxtronaReplayScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 18.dp),
                     ) {
+                        val accent = VoxPalette.Accent
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
                                     Brush.linearGradient(
-                                        listOf(Color(0xFFFA243C), Color(0xFF7B1028), Color(0xFF1C1C1E)),
+                                        listOf(
+                                            accent,
+                                            lerp(accent, Color.Black, 0.55f),
+                                            Color(0xFF1C1C1E),
+                                        ),
                                     ),
                                 )
                                 .padding(20.dp),
@@ -378,7 +385,7 @@ fun VoxtronaReplayScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${track.artist.ifBlank { "Local audio" }} • ${track.playCount.coerceAtLeast(1)} plays",
+                                    text = "${cleanArtistLabel(track)} • ${track.playCount.coerceAtLeast(1)} plays",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VoxPalette.TextSecondary,
                                     maxLines = 1,

@@ -75,26 +75,32 @@ import com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository
 import com.tanmaydatta.onecraft.data.sources.DiscoverTrack
 import com.tanmaydatta.onecraft.data.sources.RegionResolver
 import com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge
+import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
+import com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks
+import com.tanmaydatta.onecraft.ui.component.formatDuration
+import com.tanmaydatta.onecraft.ui.player.formatVideoDisplayTitle
+import androidx.compose.ui.graphics.lerp
 import kotlinx.coroutines.launch
 import java.util.Locale
 
 private enum class HomeShelfId(val label: String) {
     TOP_PICKS("Top Picks"),
     RECENTS("Recently Played"),
+    MUSIC_VIDEOS("Music Videos"),
     SONG_MIXES("Song Mixes"),
     REGIONAL_CHARTS("Regional Charts"),
     NEW_RELEASES("New Releases"),
 }
 
-private val HomeMoods = listOf("All", "Relax", "Sleep", "Energize", "Feel good")
+private val HomeMoods = listOf("All", "Relax", "Sleep", "Energize", "Feel good", "Workout")
 
 private val EditorialGradients = listOf(
-    listOf(Color(0xFFFA243C), Color(0xFF4A0D18)),
     listOf(Color(0xFF0A84FF), Color(0xFF0B2545)),
     listOf(Color(0xFF30D158), Color(0xFF0E3B20)),
     listOf(Color(0xFFFF9F0A), Color(0xFF4D2900)),
     listOf(Color(0xFFBF5AF2), Color(0xFF2D1142)),
     listOf(Color(0xFF64D2FF), Color(0xFF103647)),
+    listOf(Color(0xFFFF375F), Color(0xFF4A0D18)),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,10 +122,24 @@ fun VoxtronaHomeScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72 }
     }
 
+    val homePrefs = remember(context) {
+        context.getSharedPreferences("onecraft_home_prefs", android.content.Context.MODE_PRIVATE)
+    }
     var selectedMood by rememberSaveable { mutableStateOf("All") }
     var showCustomizeSheet by remember { mutableStateOf(false) }
-    var shelfOrder by remember { mutableStateOf(HomeShelfId.entries.toList()) }
-    var hiddenShelves by remember { mutableStateOf(setOf<HomeShelfId>()) }
+    var shelfOrder by remember {
+        mutableStateOf(loadPersistedShelfOrder(homePrefs))
+    }
+    var hiddenShelves by remember {
+        mutableStateOf(loadPersistedHiddenShelves(homePrefs))
+    }
+
+    LaunchedEffect(shelfOrder) {
+        homePrefs.edit().putString("shelf_order", shelfOrder.joinToString(",") { it.name }).apply()
+    }
+    LaunchedEffect(hiddenShelves) {
+        homePrefs.edit().putString("hidden_shelves", hiddenShelves.joinToString(",") { it.name }).apply()
+    }
 
     val discoverState by DiscoverFeedRepository.state.collectAsState()
     val regionCode = remember(discoverState.lastUpdatedMs, discoverState.shelves.size) {
@@ -135,7 +155,16 @@ fun VoxtronaHomeScreen(
 
     val audioTracks = remember(tracks) {
         val base = tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks }
-        dedupeHomeTracks(base)
+        dedupeMediaTracks(base)
+    }
+    val videoTracks = remember(tracks) {
+        dedupeMediaTracks(tracks.filter { it.mediaType == MediaType.VIDEO })
+            .sortedByDescending { it.lastPlayedAt.coerceAtLeast(it.dateAdded) }
+            .take(12)
+    }
+    val accentColor = VoxPalette.Accent
+    val editorialGradients = remember(accentColor) {
+        listOf(listOf(accentColor, lerp(accentColor, Color.Black, 0.72f))) + EditorialGradients.dropLast(1)
     }
     val moodFiltered = remember(audioTracks, selectedMood) {
         if (selectedMood == "All") audioTracks
@@ -155,10 +184,10 @@ fun VoxtronaHomeScreen(
         moodFiltered.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt }.take(12)
             .ifEmpty { moodFiltered.sortedByDescending { it.dateAdded }.take(10) }
     }
-    val songMixes = remember(moodFiltered) {
+    val songMixes = remember(moodFiltered, editorialGradients) {
         val grouped = moodFiltered.groupBy { it.genre.ifBlank { it.moodTag.ifBlank { "Daily Mix" } } }
         grouped.entries.take(6).mapIndexed { idx, (name, group) ->
-            Triple(name, group, EditorialGradients[idx % EditorialGradients.size])
+            Triple(name, group, editorialGradients[idx % editorialGradients.size])
         }
     }
     val newReleases = remember(moodFiltered) {
@@ -228,7 +257,7 @@ fun VoxtronaHomeScreen(
                                         style = MaterialTheme.typography.labelLarge.copy(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         ),
-                                        color = if (selected) Color.White else VoxPalette.TextPrimary,
+                                        color = if (selected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
                                     )
                                 }
                             }
@@ -253,7 +282,7 @@ fun VoxtronaHomeScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         items(topPicks, key = { "tp_${it.id}" }) { track ->
-                                            val grad = EditorialGradients[(track.id.hashCode().and(0x7fffffff)) % EditorialGradients.size]
+                                            val grad = editorialGradients[(track.id.hashCode().and(0x7fffffff)) % editorialGradients.size]
                                             TopPickEditorialCard(
                                                 track = track,
                                                 gradient = grad,
@@ -277,6 +306,25 @@ fun VoxtronaHomeScreen(
                                             SquareTrackCard(
                                                 track = track,
                                                 onClick = { onPlayTrack(track, recents) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        HomeShelfId.MUSIC_VIDEOS -> if (videoTracks.isNotEmpty()) {
+                            item(key = "shelf_music_videos") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VoxSectionHeader(title = "Music Videos")
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = 18.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        items(videoTracks, key = { "mv_${it.id}" }) { track ->
+                                            MusicVideoWideCard(
+                                                track = track,
+                                                onClick = { onPlayTrack(track, videoTracks) },
                                             )
                                         }
                                     }
@@ -314,10 +362,6 @@ fun VoxtronaHomeScreen(
                                 VoxSectionHeader(
                                     title = "Regional Charts",
                                     subtitle = "$regionLabel • Live public charts",
-                                    actionLabel = if (discoverState.isRefreshing) "Refreshing…" else "Refresh",
-                                    onAction = {
-                                        scope.launch { DiscoverFeedRepository.refresh(force = true) }
-                                    },
                                 )
                                 if (discoverState.shelves.isEmpty()) {
                                     Surface(
@@ -358,7 +402,7 @@ fun VoxtronaHomeScreen(
                                                 shape = CircleShape,
                                                 colors = ButtonDefaults.filledTonalButtonColors(
                                                     containerColor = VoxPalette.CardHigh,
-                                                    contentColor = Color.White,
+                                                    contentColor = VoxPalette.TextPrimary,
                                                 ),
                                             ) {
                                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -435,16 +479,37 @@ fun VoxtronaHomeScreen(
                     .padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = "Customize Home",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                    color = VoxPalette.TextPrimary,
-                )
-                Text(
-                    text = "Show, hide, or reorder shelves on Listen Now.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = VoxPalette.TextSecondary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Customize Home",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = VoxPalette.TextPrimary,
+                        )
+                        Text(
+                            text = "Saved automatically on this device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = VoxPalette.TextSecondary,
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            shelfOrder = HomeShelfId.entries.toList()
+                            hiddenShelves = emptySet()
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = VoxPalette.CardHigh,
+                            contentColor = VoxPalette.TextPrimary,
+                        ),
+                    ) {
+                        Text("Reset")
+                    }
+                }
                 Spacer(Modifier.height(6.dp))
                 shelfOrder.forEachIndexed { idx, shelf ->
                     val visible = shelf !in hiddenShelves
@@ -474,7 +539,7 @@ fun VoxtronaHomeScreen(
                             Icon(
                                 Icons.Rounded.ArrowUpward,
                                 contentDescription = "Move up",
-                                tint = if (idx > 0) Color.White else VoxPalette.TextTertiary,
+                                tint = if (idx > 0) VoxPalette.TextPrimary else VoxPalette.TextTertiary,
                             )
                         }
                         IconButton(
@@ -489,7 +554,7 @@ fun VoxtronaHomeScreen(
                             Icon(
                                 Icons.Rounded.ArrowDownward,
                                 contentDescription = "Move down",
-                                tint = if (idx < shelfOrder.lastIndex) Color.White else VoxPalette.TextTertiary,
+                                tint = if (idx < shelfOrder.lastIndex) VoxPalette.TextPrimary else VoxPalette.TextTertiary,
                             )
                         }
                         Switch(
@@ -566,9 +631,9 @@ private fun TopPickEditorialCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = track.artist.ifBlank { "Unknown Artist" },
+                    text = cleanArtistLabel(track),
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = Color.White.copy(alpha = 0.82f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -600,14 +665,14 @@ private fun SquareTrackCard(
 ) {
     Column(
         modifier = Modifier
-            .width(142.dp)
+            .width(132.dp)
             .clickable(onClick = onClick),
     ) {
         VoxArtwork(
             artworkUri = track.artworkUriString,
             artworkResId = track.artworkResId,
             contentDescription = track.title,
-            size = 142.dp,
+            size = 132.dp,
             cornerRadius = 14.dp,
         )
         Spacer(Modifier.height(6.dp))
@@ -619,7 +684,94 @@ private fun SquareTrackCard(
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = track.artist.ifBlank { "Local audio" },
+            text = cleanArtistLabel(track),
+            style = MaterialTheme.typography.bodySmall,
+            color = VoxPalette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MusicVideoWideCard(
+    track: MediaTrack,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(236.dp)
+            .clickable(onClick = onClick)
+            .testTag("home_video_card_${track.id}"),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(14.dp)),
+        ) {
+            VoxArtwork(
+                artworkUri = track.artworkUriString,
+                artworkResId = track.artworkResId,
+                contentDescription = track.title,
+                cornerRadius = 14.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.55f),
+                        ),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.52f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = "Play video",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            if (track.durationMs > 0L) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp),
+                ) {
+                    Text(
+                        text = formatDuration(track.durationMs),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = formatVideoDisplayTitle(track.title),
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = VoxPalette.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = cleanArtistLabel(track),
             style = MaterialTheme.typography.bodySmall,
             color = VoxPalette.TextSecondary,
             maxLines = 1,
@@ -790,7 +942,7 @@ private fun EmptyLibraryHeroCard(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = VoxPalette.Accent,
-                        contentColor = Color.White,
+                        contentColor = VoxPalette.OnAccent,
                     ),
                 ) {
                     Text("Scan Device")
@@ -800,7 +952,7 @@ private fun EmptyLibraryHeroCard(
                     shape = CircleShape,
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = VoxPalette.CardHigh,
-                        contentColor = Color.White,
+                        contentColor = VoxPalette.TextPrimary,
                     ),
                 ) {
                     Text("Downloader")
@@ -810,57 +962,25 @@ private fun EmptyLibraryHeroCard(
     }
 }
 
-private fun isUnknownArtist(raw: String): Boolean {
-    val norm = raw.trim().lowercase(Locale.US)
-    return norm.isBlank() ||
-        norm == "unknown" ||
-        norm == "unknown artist" ||
-        norm == "<unknown>" ||
-        norm == "local audio" ||
-        norm == "onecraft download"
+private fun loadPersistedShelfOrder(prefs: android.content.SharedPreferences): List<HomeShelfId> {
+    val raw = prefs.getString("shelf_order", null) ?: return HomeShelfId.entries.toList()
+    val parsed = raw.split(",")
+        .mapNotNull { name ->
+            HomeShelfId.entries.firstOrNull { it.name == name.trim() }
+        }
+        .distinct()
+    val missing = HomeShelfId.entries.filterNot { it in parsed }
+    return if (parsed.isEmpty()) HomeShelfId.entries.toList() else parsed + missing
 }
 
-private fun normHomeKey(raw: String): String =
-    raw.substringBeforeLast('.')
-        .lowercase(Locale.US)
-        .replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), " ")
-        .replace(Regex("""[^a-z0-9]+"""), " ")
-        .trim()
-
-private fun homeMetadataScore(t: MediaTrack): Int {
-    var score = 0
-    if (!isUnknownArtist(t.artist)) score += 10
-    if (!t.artworkUriString.isNullOrBlank()) score += 8
-    if (t.artworkResId != null) score += 4
-    if (t.album.isNotBlank() && !t.album.equals("Unknown Album", ignoreCase = true)) score += 3
-    if (t.playCount > 0) score += 2
-    if (t.isLiked) score += 2
-    return score
+private fun loadPersistedHiddenShelves(prefs: android.content.SharedPreferences): Set<HomeShelfId> {
+    val raw = prefs.getString("hidden_shelves", null) ?: return emptySet()
+    return raw.split(",")
+        .mapNotNull { name ->
+            HomeShelfId.entries.firstOrNull { it.name == name.trim() }
+        }
+        .toSet()
 }
 
-private fun dedupeHomeTracks(input: List<MediaTrack>): List<MediaTrack> {
-    if (input.size <= 1) return input
-    val sorted = input.sortedByDescending { homeMetadataScore(it) }
-    val result = mutableListOf<MediaTrack>()
-    val seenUris = HashSet<String>()
-    val seenSizes = HashSet<String>()
-    val seenTitleKeys = HashSet<String>()
 
-    for (track in sorted) {
-        val uriKey = track.uriString.trim().lowercase(Locale.US)
-        if (uriKey.isNotBlank() && uriKey in seenUris) continue
-
-        val sizeKey = if (track.sizeBytes > 10_000L) "${track.mediaType.name}:${track.sizeBytes}" else null
-        if (sizeKey != null && sizeKey in seenSizes) continue
-
-        val titleKey = normHomeKey(track.title)
-        if (titleKey.isNotBlank() && titleKey in seenTitleKeys) continue
-
-        if (uriKey.isNotBlank()) seenUris += uriKey
-        if (sizeKey != null) seenSizes += sizeKey
-        if (titleKey.isNotBlank()) seenTitleKeys += titleKey
-        result += track
-    }
-    return result
-}
 

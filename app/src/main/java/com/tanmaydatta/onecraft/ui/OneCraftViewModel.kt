@@ -2300,7 +2300,44 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 customCommandFlags = customCommandFlags,
                 autoImportToLibrary = s.autoImportDownloads,
                 onCompleted = { title ->
-                    viewModelScope.launch { showStatus("Downloaded: $title") }
+                    if (preset.isVideo) {
+                        viewModelScope.launch {
+                            rescanMediaStore()
+                            showStatus("Downloaded: $title")
+                        }
+                    }
+                },
+                onCompletedWithUri = { title, outputUri ->
+                    if (!preset.isVideo) {
+                        viewModelScope.launch {
+                            if (s.embedDownloadMetadata && !outputUri.isNullOrBlank()) {
+                                val tempTrack = MediaTrack(
+                                    id = "dl_${System.currentTimeMillis()}",
+                                    uriString = outputUri,
+                                    title = titleForItem?.takeIf { it.isNotBlank() } ?: title,
+                                    artist = "",
+                                    album = "",
+                                    durationMs = 0L,
+                                    mediaType = MediaType.AUDIO,
+                                    source = MediaSource.DOWNLOADED,
+                                    dateAdded = System.currentTimeMillis(),
+                                    sizeBytes = 0L,
+                                    mimeType = "audio/${preset.extension}",
+                                )
+                                val isActivePlaying = playbackState.value.currentTrack?.uriString == outputUri &&
+                                    playbackState.value.isPlaying
+                                runCatching {
+                                    com.tanmaydatta.onecraft.metadata.AutoTagEngine.autoTagAndEmbed(
+                                        context = getApplication(),
+                                        track = tempTrack,
+                                        saveToFile = !isActivePlaying,
+                                    )
+                                }
+                            }
+                            rescanMediaStore()
+                            showStatus("Downloaded: $title")
+                        }
+                    }
                 },
                 onError = { msg ->
                     com.tanmaydatta.onecraft.OneCraftApplication.appendErrorLog(
@@ -2330,6 +2367,55 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         } else {
             downloadManager.dismissTask(task.id)
             startDownload(task.url, null, task.preset)
+        }
+    }
+
+    fun retryAllFailedDownloads() {
+        val retried = downloadManager.retryAllFailed()
+        showStatus(
+            if (retried > 0) "Retrying $retried failed ${if (retried == 1) "download" else "downloads"}"
+            else "No failed downloads to retry"
+        )
+    }
+
+    fun clearFailedDownloads() {
+        val removed = downloadManager.clearFailed()
+        if (removed > 0) showStatus("Cleared $removed failed ${if (removed == 1) "download" else "downloads"}")
+    }
+
+    fun batchAutoTagUntagged(candidateTracks: List<MediaTrack>) {
+        val targets = candidateTracks.filter { t ->
+            t.mediaType == MediaType.AUDIO && (
+                t.artist.isBlank() ||
+                    t.artist.equals("<unknown>", true) ||
+                    t.artist.equals("Unknown Artist", true) ||
+                    t.artworkUriString.isNullOrBlank()
+                )
+        }.take(25)
+        if (targets.isEmpty()) {
+            showStatus("All downloaded songs already have artist & artwork")
+            return
+        }
+        showStatus("Auto-tagging ${targets.size} ${if (targets.size == 1) "track" else "tracks"}…")
+        viewModelScope.launch {
+            var updated = 0
+            val activeUri = playbackState.value.currentTrack?.uriString
+            val activePlaying = playbackState.value.isPlaying
+            for (track in targets) {
+                val skipDiskWrite = activePlaying && activeUri == track.uriString
+                val outcome = runCatching {
+                    com.tanmaydatta.onecraft.metadata.AutoTagEngine.autoTagAndEmbed(
+                        context = getApplication(),
+                        track = track,
+                        saveToFile = !skipDiskWrite,
+                    )
+                }.getOrNull()
+                if (outcome != null && (outcome.matchedOnline || outcome.writtenToFile)) {
+                    updated++
+                }
+            }
+            rescanMediaStore()
+            showStatus("Auto-tagged $updated of ${targets.size} tracks")
         }
     }
 

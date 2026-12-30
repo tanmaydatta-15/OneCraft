@@ -107,6 +107,46 @@ object OpenTuneBackendBridge {
         return true
     }
 
+    private fun resolveQuickAudioPreset(vm: OneCraftViewModel): com.tanmaydatta.onecraft.data.model.DownloadFormatPreset =
+        when (vm.settings.value.downloadAudioFormat) {
+            com.tanmaydatta.onecraft.data.local.AudioFormatPref.M4A ->
+                com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.AUDIO_M4A_HIGH
+            com.tanmaydatta.onecraft.data.local.AudioFormatPref.MP3 ->
+                com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.AUDIO_MP3_STANDARD
+            com.tanmaydatta.onecraft.data.local.AudioFormatPref.OPUS,
+            com.tanmaydatta.onecraft.data.local.AudioFormatPref.FLAC,
+            com.tanmaydatta.onecraft.data.local.AudioFormatPref.NOT_SPECIFIED ->
+                com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.AUDIO_OPUS_HIGH
+        }
+
+    private fun quickDownloadUrl(vm: OneCraftViewModel, urlOrQuery: String, customTitle: String? = null) {
+        val preset = resolveQuickAudioPreset(vm)
+        vm.startDownload(
+            url = urlOrQuery,
+            customTitle = customTitle,
+            preset = preset,
+        )
+    }
+
+    /** Opens the full download configuration sheet (for long-press or "Download with options..."). */
+    fun configureDownload(urlOrQuery: String): Boolean {
+        val vm = attachedViewModel ?: return false
+        vm.openDownloadSheet(urlOrQuery)
+        return true
+    }
+
+    fun configureDownload(song: Song): Boolean {
+        val vm = attachedViewModel ?: return false
+        val candidateUrl = song.playbackSourceId?.takeIf { it.startsWith("http", ignoreCase = true) }
+            ?: if (com.tanmaydatta.onecraft.data.isYouTubeId(song.videoId)) {
+                "https://www.youtube.com/watch?v=${song.videoId}"
+            } else {
+                ""
+            }
+        vm.openDownloadSheet(candidateUrl.ifBlank { "${song.title} ${song.artist}".trim() })
+        return true
+    }
+
     fun requestDownload(song: Song): Boolean {
         val vm = attachedViewModel ?: return false
         val candidateUrl = song.playbackSourceId?.takeIf { it.startsWith("http", ignoreCase = true) }
@@ -115,11 +155,8 @@ object OpenTuneBackendBridge {
             } else {
                 ""
             }
-        if (candidateUrl.isNotBlank()) {
-            vm.openDownloadSheet(candidateUrl)
-        } else {
-            vm.openDownloadSheet("${song.title} ${song.artist}".trim())
-        }
+        val target = candidateUrl.ifBlank { "${song.title} ${song.artist}".trim() }
+        quickDownloadUrl(vm, target, customTitle = song.title.takeIf { it.isNotBlank() })
         return true
     }
 
@@ -138,22 +175,17 @@ object OpenTuneBackendBridge {
             vm.playTrack(local, vm.allTracks.value)
             return
         }
-        // Stream via NewPipe/Downloader lookup without leaving Home
         val queryUrl = track.sourceUrl?.takeIf {
             it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
         }
-        if (queryUrl != null) {
-            vm.openDownloadSheet(queryUrl)
-        } else {
-            vm.openDownloadSheet("${track.title} ${track.artist}".trim())
-        }
+        quickDownloadUrl(vm, queryUrl ?: "${track.title} ${track.artist}".trim(), customTitle = track.title.takeIf { it.isNotBlank() })
     }
 
     fun downloadDiscoverTrack(track: com.tanmaydatta.onecraft.data.sources.DiscoverTrack) {
         val vm = attachedViewModel ?: return
         val target = track.sourceUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
             ?: "${track.title} ${track.artist}".trim()
-        vm.openDownloadSheet(target)
+        quickDownloadUrl(vm, target, customTitle = track.title.takeIf { it.isNotBlank() })
     }
 
     fun downloadedTrackKeys(): Set<String> {
@@ -606,13 +638,30 @@ object OpenTuneBackendBridge {
                     )
                 }.getOrDefault(emptyList())
                 val localKeys = tracks.map { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }.toSet()
-                online.forEach { item ->
+                val vlogOrNoiseRegex = Regex("""\b(vlog|reaction|podcast|interview|episode|full\s+movie|trailer|live\s+stream|livestream|q&a|unboxing|gameplay|walkthrough)\b""", RegexOption.IGNORE_CASE)
+                val filterSongsOnly = filter == SearchFilter.SONGS || filter == SearchFilter.ALL
+                val filteredOnline = online
+                    .filter { item ->
+                        if (!filterSongsOnly) true
+                        else {
+                            val tooLong = item.durationMs > 12L * 60L * 1000L
+                            val noisy = vlogOrNoiseRegex.containsMatchIn(item.title)
+                            !tooLong && !(item.isVideo && noisy)
+                        }
+                    }
+                    .sortedBy { if (it.isVideo) 1 else 0 }
+                filteredOnline.forEach { item ->
                     val key = "${item.title.lowercase(Locale.US)}|${item.artist.lowercase(Locale.US)}"
                     if (key !in localKeys) {
+                        val artistWithSource = if (item.isVideo && item.source == com.tanmaydatta.onecraft.data.sources.MusicSourceKind.YOUTUBE_MUSIC) {
+                            "${item.artist} · YouTube"
+                        } else {
+                            "${item.artist} · ${item.source.label}"
+                        }
                         val onlineSong = Song(
                             videoId = item.id.removePrefix("yt:").removePrefix("am:").removePrefix("sp:"),
                             title = item.title,
-                            artist = "${item.artist} · ${item.source.label}",
+                            artist = artistWithSource,
                             thumbnailUrl = item.artworkUrl,
                             durationText = formatDuration(item.durationMs),
                             albumName = item.album.ifBlank { null },

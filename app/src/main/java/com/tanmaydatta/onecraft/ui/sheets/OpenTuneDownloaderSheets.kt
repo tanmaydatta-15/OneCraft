@@ -296,31 +296,7 @@ fun MediaDownloaderSheet(
     }
 
     OpenTuneModalSheet(onDismiss = onDismiss) {
-        MaterialTheme(
-            colorScheme = androidx.compose.material3.darkColorScheme(
-                primary = androidx.compose.ui.graphics.Color(0xFFFA243C),
-                onPrimary = androidx.compose.ui.graphics.Color.White,
-                primaryContainer = androidx.compose.ui.graphics.Color(0x33FA243C),
-                onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFFFD9DE),
-                secondary = androidx.compose.ui.graphics.Color(0xFFFA243C),
-                onSecondary = androidx.compose.ui.graphics.Color.White,
-                secondaryContainer = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
-                onSecondaryContainer = androidx.compose.ui.graphics.Color.White,
-                background = androidx.compose.ui.graphics.Color(0xFF000000),
-                onBackground = androidx.compose.ui.graphics.Color.White,
-                surface = androidx.compose.ui.graphics.Color(0xFF141416),
-                onSurface = androidx.compose.ui.graphics.Color.White,
-                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
-                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF9A9AA0),
-                surfaceContainerLowest = androidx.compose.ui.graphics.Color(0xFF000000),
-                surfaceContainerLow = androidx.compose.ui.graphics.Color(0xFF141416),
-                surfaceContainer = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
-                surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
-                surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF3A3A3C),
-                outline = androidx.compose.ui.graphics.Color(0xFF3A3A3C),
-                outlineVariant = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
-            )
-        ) {
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

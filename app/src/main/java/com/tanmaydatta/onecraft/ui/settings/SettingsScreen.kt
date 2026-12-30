@@ -221,39 +221,11 @@ fun SettingsScreen(
         }
     }
 
-    MaterialTheme(
-        colorScheme = androidx.compose.material3.darkColorScheme(
-            primary = Color(0xFFFA243C),
-            onPrimary = Color.White,
-            primaryContainer = Color(0x33FA243C),
-            onPrimaryContainer = Color(0xFFFFD9DE),
-            secondaryContainer = Color(0xFF2C2C2E),
-            onSecondaryContainer = Color.White,
-            background = Color(0xFF000000),
-            onBackground = Color.White,
-            surface = Color(0xFF0E0E10),
-            onSurface = Color.White,
-            surfaceVariant = Color(0xFF1C1C1E),
-            onSurfaceVariant = Color(0xFF9A9AA0),
-            surfaceContainerLowest = Color(0xFF000000),
-            surfaceContainerLow = Color(0xFF141416),
-            surfaceContainer = Color(0xFF1C1C1E),
-            surfaceContainerHigh = Color(0xFF2C2C2E),
-            surfaceContainerHighest = Color(0xFF3A3A3C),
-            outline = Color(0xFF3A3A3C),
-            outlineVariant = Color(0xFF2C2C2E),
-        )
-    ) {
+    MaterialTheme(colorScheme = MaterialTheme.colorScheme) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.verticalGradient(
-                    0f to Color(0xFF14060A),
-                    0.28f to Color(0xFF050507),
-                    1f to Color(0xFF000000),
-                )
-            )
+            .background(MaterialTheme.colorScheme.background)
     ) {
     androidx.compose.animation.AnimatedContent(
         open,
@@ -342,18 +314,20 @@ fun SettingsScreen(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        placeholder = { Text(com.tanmaydatta.onecraft.ui.theme.tr("Search settings"), color = Color(0xFF9A9AA0)) },
-                        leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search), null, tint = Color(0xFF9A9AA0)) },
+                        minLines = 1,
+                        maxLines = 1,
+                        placeholder = { Text(com.tanmaydatta.onecraft.ui.theme.tr("Search settings"), color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear") } },
                         shape = CircleShape,
                         colors = TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White,
-                            cursorColor = Color(0xFFFA243C),
-                            focusedContainerColor = Color(0xE61C1C1E),
-                            unfocusedContainerColor = Color(0xE61C1C1E),
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            cursorColor = MaterialTheme.colorScheme.primary,
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                         ),
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     )
@@ -961,7 +935,7 @@ private fun settingsSections(
                         summary = pb.dataSaver.summary,
                         icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.NetworkCell),
                         trailing = if (savingData) {
-                            { Text(com.tanmaydatta.onecraft.ui.theme.tr("In use now"), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary) }
+                            { com.tanmaydatta.onecraft.ui.components.InUseBadge() }
                         } else null,
                         below = {
                             PillSegmented(com.tanmaydatta.onecraft.data.settings.DataSaver.entries, pb.dataSaver, { it.label }, { v -> AppSettings.updatePlayback { it.copy(dataSaver = v) } })
@@ -1001,10 +975,10 @@ private fun settingsSections(
                         enabled = ui.videoFocus && !reduced, disabledReason = if (reduced) "Off while Reduce animation is on" else "Only with Video takes the screen on")
                 } else null,
                 if (pb.videoModeEnabled) Entry("Video quality on Wi-Fi", "music video resolution 1080p 720p hd size") {
-                    NavRow("Video quality on Wi-Fi", { videoQualityDialog = true }, summary = if (!metered) "In use now" else null, icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Wifi), value = com.tanmaydatta.onecraft.data.innertube.VideoQuality.label(pb.wifiVideoQuality))
+                    NavRow("Video quality on Wi-Fi", { videoQualityDialog = true }, badge = if (!metered) "IN USE" else null, badgeHighlighted = !metered, icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Wifi), value = com.tanmaydatta.onecraft.data.innertube.VideoQuality.label(pb.wifiVideoQuality))
                 } else null,
                 if (pb.videoModeEnabled) Entry("Video quality on mobile data", "music video resolution 480p 360p size cellular") {
-                    NavRow("Video quality on mobile data", { videoQualityDialog = false }, summary = if (metered) "In use now" else null, icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.NetworkCell), value = com.tanmaydatta.onecraft.data.innertube.VideoQuality.label(pb.mobileVideoQuality))
+                    NavRow("Video quality on mobile data", { videoQualityDialog = false }, badge = if (metered) "IN USE" else null, badgeHighlighted = metered, icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.NetworkCell), value = com.tanmaydatta.onecraft.data.innertube.VideoQuality.label(pb.mobileVideoQuality))
                 } else null,
                 Entry("Automix", "auto mix dj blend beat transition seamless") {
                     ToggleRow(

@@ -27,12 +27,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -87,10 +89,28 @@ class MediaDownloadManager(
     private val workIdsByTaskId = ConcurrentHashMap<String, UUID>()
     private val observerJobs = ConcurrentHashMap<String, Job>()
     private val specsByTaskId = ConcurrentHashMap<String, QueuedDownloadSpec>()
+    private val autoRetryAttempts = ConcurrentHashMap<String, Int>()
     private val schedulerLock = Any()
 
     @Volatile
     private var maxConcurrentDownloads: Int = 2
+
+    private fun normalizeQueueUrl(raw: String): String =
+        raw.trim().lowercase(Locale.US).trimEnd('/')
+
+    private fun isTransientFailure(err: String): Boolean {
+        val m = err.lowercase(Locale.US)
+        return m.contains("timeout") ||
+            m.contains("timed out") ||
+            m.contains("connection reset") ||
+            m.contains("unable to resolve host") ||
+            m.contains("network") ||
+            m.contains("temporarily") ||
+            m.contains("502") ||
+            m.contains("503") ||
+            m.contains("504") ||
+            m.contains("eof")
+    }
 
     private val _downloads = MutableStateFlow<List<DownloadTaskUi>>(emptyList())
     val downloads: StateFlow<List<DownloadTaskUi>> = _downloads.asStateFlow()
@@ -143,6 +163,16 @@ class MediaDownloadManager(
         }
         if (wifiOnly && !isOnUnmeteredOrWifi()) {
             return Result.failure(IllegalArgumentException("Wi-Fi only downloads enabled in Settings"))
+        }
+
+        val normalizedIncoming = normalizeQueueUrl(trimmed)
+        val existingActive = _downloads.value.firstOrNull {
+            (it.status == JobStatus.QUEUED || it.status == JobStatus.RUNNING) &&
+                normalizeQueueUrl(it.url) == normalizedIncoming &&
+                it.preset == preset
+        }
+        if (existingActive != null) {
+            return Result.failure(IllegalStateException("Already in queue: ${existingActive.title}"))
         }
 
         val initialName = customTitle?.takeIf { it.isNotBlank() }
@@ -358,6 +388,38 @@ class MediaDownloadManager(
                             }
                         } else {
                             val err = rawErr ?: if (info.state == WorkInfo.State.CANCELLED) "Download cancelled" else "Download failed"
+                            val attemptsSoFar = autoRetryAttempts[taskId] ?: 0
+                            val canAutoRetry = info.state == WorkInfo.State.FAILED &&
+                                attemptsSoFar < 1 &&
+                                specsByTaskId.containsKey(taskId) &&
+                                isTransientFailure(err)
+                            if (canAutoRetry) {
+                                autoRetryAttempts[taskId] = attemptsSoFar + 1
+                                _downloads.update { list ->
+                                    list.map {
+                                        if (it.id == taskId) {
+                                            it.copy(
+                                                status = JobStatus.QUEUED,
+                                                stage = DownloadStage.RESOLVING,
+                                                statusMessage = "Connection hiccup — retrying automatically…",
+                                                progress = 0.02f,
+                                                speedLabel = "Retrying",
+                                                etaLabel = null,
+                                                errorMessage = null
+                                            )
+                                        } else it
+                                    }
+                                }
+                                workIdsByTaskId.remove(taskId)
+                                observerJobs.remove(taskId)?.cancel()
+                                scope.launch {
+                                    delay(2_500L)
+                                    val stillQueued = _downloads.value.firstOrNull { it.id == taskId }?.status == JobStatus.QUEUED
+                                    if (stillQueued) pumpQueue()
+                                }
+                                return@collect
+                            }
+                            autoRetryAttempts.remove(taskId)
                             _downloads.update { list ->
                                 list.map {
                                     if (it.id == taskId) {
@@ -444,12 +506,32 @@ class MediaDownloadManager(
             .forEach { resumeTask(it.id) }
     }
 
+    fun retryAllFailed(): Int {
+        val failed = _downloads.value.filter { it.status == JobStatus.FAILED }
+        var retried = 0
+        failed.forEach { task ->
+            autoRetryAttempts.remove(task.id)
+            if (specsByTaskId.containsKey(task.id)) {
+                resumeTask(task.id)
+                retried++
+            }
+        }
+        return retried
+    }
+
+    fun clearFailed(): Int {
+        val failedIds = _downloads.value.filter { it.status == JobStatus.FAILED }.map { it.id }
+        failedIds.forEach { dismissTask(it) }
+        return failedIds.size
+    }
+
     fun dismissTask(taskId: String) {
         workIdsByTaskId.remove(taskId)?.let { uuid ->
             runCatching { workManager.cancelWorkById(uuid) }
         }
         router.cancel(taskId)
         specsByTaskId.remove(taskId)
+        autoRetryAttempts.remove(taskId)
         observerJobs.remove(taskId)?.cancel()
         runCatching {
             File(context.cacheDir, "dl_work/wm_$taskId").deleteRecursively()

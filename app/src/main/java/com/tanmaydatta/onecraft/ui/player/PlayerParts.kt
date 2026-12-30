@@ -1128,7 +1128,7 @@ fun SeekBar(
     val thumbRadius by animateDpAsState(if (thumbShown) maxOf(7.dp, base * 0.9f + 3.dp) else 0.dp, label = "thumb")
     val lineThumb = look.seekbarThumb == com.tanmaydatta.onecraft.data.settings.SeekbarThumb.LINE
     val active = Color.White
-    val gradientEnd = Color(0xFFFA243C)
+    val gradientEnd = MaterialTheme.colorScheme.primary
     val gradient = look.seekbarColor == com.tanmaydatta.onecraft.data.settings.SeekbarColor.GRADIENT
     val shownMarks = if (look.seekbarMarks) marks else emptyList()
     val inactive = Color.White.copy(alpha = 0.24f)

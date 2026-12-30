@@ -11,11 +11,15 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +36,103 @@ import com.tanmaydatta.onecraft.data.settings.PaletteStyleOption
 import com.tanmaydatta.onecraft.data.settings.ThemeMode
 import com.tanmaydatta.onecraft.data.settings.ThemeSettings
 
+private const val LEGACY_INDIGO_ARGB: Int = 0xFF6366F1.toInt()
+val DEFAULT_ONECRAFT_ACCENT: Color = Color(0xFFFA243C)
+
+/** Resolve user-selected accent color, remapping legacy indigo default to OneCraft crimson. */
+fun resolveOneCraftAccent(seedColorArgb: Int): Color =
+    if (seedColorArgb == 0 || seedColorArgb == LEGACY_INDIGO_ARGB) DEFAULT_ONECRAFT_ACCENT
+    else Color(seedColorArgb)
+
+/** High-contrast foreground ink for solid accent buttons and pills. */
+fun contrastInkFor(background: Color): Color =
+    if (background.luminance() > 0.55f) Color(0xFF111114) else Color.White
+
+@Immutable
+data class OneCraftThemeState(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val isDark: Boolean = true,
+    val pureBlack: Boolean = true,
+    val accentColor: Color = DEFAULT_ONECRAFT_ACCENT,
+    val materialLook: Boolean = false,
+    val colorFromArtwork: Boolean = true,
+)
+
+@Immutable
+data class OneCraftPalette(
+    val bg: Color,
+    val card: Color,
+    val cardHigh: Color,
+    val cardPressed: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val onAccent: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textTertiary: Color,
+    val divider: Color,
+    val glassFill: Color,
+    val glassPillFill: Color,
+    val glassBorder: Color,
+    val activeTabPill: Color,
+    val isDark: Boolean,
+)
+
+private fun buildOneCraftPalette(
+    isDark: Boolean,
+    pureBlack: Boolean,
+    accent: Color,
+): OneCraftPalette {
+    val hasBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val onAccent = contrastInkFor(accent)
+    return if (isDark) {
+        val bg = if (pureBlack) Color(0xFF000000) else Color(0xFF0E0E10)
+        OneCraftPalette(
+            bg = bg,
+            card = Color(0xFF1C1C1E),
+            cardHigh = Color(0xFF2C2C2E),
+            cardPressed = Color(0xFF3A3A3C),
+            accent = accent,
+            accentSoft = accent.copy(alpha = 0.20f),
+            onAccent = onAccent,
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFF9A9AA0),
+            textTertiary = Color(0xFF6E6E73),
+            divider = Color.White.copy(alpha = 0.08f),
+            glassFill = if (hasBlur) Color(0xD91C1C1E) else Color(0xEE1C1C1E),
+            glassPillFill = if (hasBlur) Color(0xCC18181A) else Color(0xEC18181A),
+            glassBorder = Color.White.copy(alpha = 0.14f),
+            activeTabPill = Color.White.copy(alpha = 0.14f),
+            isDark = true,
+        )
+    } else {
+        OneCraftPalette(
+            bg = Color(0xFFFFFFFF),
+            card = Color(0xFFF2F2F7),
+            cardHigh = Color(0xFFE5E5EA),
+            cardPressed = Color(0xFFD1D1D6),
+            accent = accent,
+            accentSoft = accent.copy(alpha = 0.14f),
+            onAccent = onAccent,
+            textPrimary = Color(0xFF000000),
+            textSecondary = Color(0xFF6C6C70),
+            textTertiary = Color(0xFF8E8E93),
+            divider = Color.Black.copy(alpha = 0.08f),
+            glassFill = if (hasBlur) Color(0xE6F6F6F8) else Color(0xF5F6F6F8),
+            glassPillFill = if (hasBlur) Color(0xE6F2F2F7) else Color(0xF5F2F2F7),
+            glassBorder = Color.Black.copy(alpha = 0.10f),
+            activeTabPill = Color.Black.copy(alpha = 0.09f),
+            isDark = false,
+        )
+    }
+}
+
+val LocalOneCraftThemeState = staticCompositionLocalOf { OneCraftThemeState() }
+
+val LocalOneCraftPalette = compositionLocalOf {
+    buildOneCraftPalette(isDark = true, pureBlack = true, accent = DEFAULT_ONECRAFT_ACCENT)
+}
+
 @Composable
 fun ThemeSettings.isDark(): Boolean = when (mode) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -41,12 +142,6 @@ fun ThemeSettings.isDark(): Boolean = when (mode) {
 
 fun PaletteStyleOption.toPaletteStyle(): PaletteStyle = PaletteStyle.valueOf(name)
 
-/**
- * The app theme. The scheme comes from, in order: the playing track's artwork
- * (when that option is on and a color has been read from it), Material You
- * wallpaper colors (Android 12+), or the chosen accent. Color changes animate,
- * so a new track's colors ease in rather than snap.
- */
 /** The colour read from the playing song's cover, or null with nothing playing; set whatever the theme follows. */
 val LocalArtworkSeed = compositionLocalOf<Color?> { null }
 
@@ -78,38 +173,74 @@ fun OpenTuneTheme(
     content: @Composable () -> Unit,
 ) {
     val dark = settings.isDark()
-    val seed = artworkSeed?.takeIf { settings.colorFromArtwork }
+    val ui = com.tanmaydatta.onecraft.data.settings.AppSettings.ui.collectAsState().value
+    val userAccent = resolveOneCraftAccent(settings.seedColor)
+    val seed = artworkSeed?.takeIf { settings.colorFromArtwork && ui.materialLook }
     val useWallpaper = seed == null && settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // The Material look (Material 3 Expressive) takes its hue from the same place, the wallpaper
-    // or the chosen colour, but lays it out its own way (see [expressiveScheme]): graphite
-    // surfaces with only a trace of the hue, and a clear, saturated accent. The wallpaper's own
-    // scheme tints every surface, which a warm wallpaper turns brown. Rounder shapes and springy
-    // motion come with it.
     val expressive = expressiveLook()
     val context = LocalContext.current
 
-    val legacyIndigo = 0xFF6366F1.toInt()
-    val effectiveSeed = if (settings.seedColor == legacyIndigo) Color(0xFFFA243C) else Color(settings.seedColor)
     val generated = rememberDynamicColorScheme(
-        seedColor = seed ?: effectiveSeed,
+        seedColor = seed ?: userAccent,
         isDark = dark,
-        isAmoled = settings.pureBlack,
+        isAmoled = dark && settings.pureBlack,
         style = settings.paletteStyle.toPaletteStyle(),
     )
     val wallpaper = if (useWallpaper) wallpaperScheme(context, dark) else null
-    val accentSeed = seed ?: wallpaper?.primary ?: effectiveSeed
+    val accentSeed = seed ?: wallpaper?.primary ?: userAccent
     val base = when {
         expressive -> remember(generated, accentSeed, dark) { expressiveScheme(generated, accentSeed, dark) }
         wallpaper != null -> wallpaper
         else -> generated
     }
-    val scheme = if (dark && settings.pureBlack) base.toPureBlack().copy(
-        primary = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFA243C) else base.primary,
-        onPrimary = Color.White,
-        primaryContainer = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFF3A1019) else base.primaryContainer,
-        onPrimaryContainer = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFFDADE) else base.onPrimaryContainer,
-        tertiary = if (seed == null && wallpaper == null && settings.seedColor == legacyIndigo) Color(0xFFFA243C) else base.tertiary,
-    ) else base
+
+    // Resolve the single accent driving both MaterialTheme.colorScheme.primary and VoxPalette.Accent.
+    val resolvedAccent = when {
+        useWallpaper && settings.seedColor == LEGACY_INDIGO_ARGB -> wallpaper?.primary ?: userAccent
+        else -> userAccent
+    }
+    val onAccent = contrastInkFor(resolvedAccent)
+    val palette = remember(dark, settings.pureBlack, resolvedAccent) {
+        buildOneCraftPalette(isDark = dark, pureBlack = settings.pureBlack, accent = resolvedAccent)
+    }
+    val themeState = remember(settings.mode, dark, settings.pureBlack, resolvedAccent, ui.materialLook, settings.colorFromArtwork) {
+        OneCraftThemeState(
+            themeMode = settings.mode,
+            isDark = dark,
+            pureBlack = settings.pureBlack,
+            accentColor = resolvedAccent,
+            materialLook = ui.materialLook,
+            colorFromArtwork = settings.colorFromArtwork,
+        )
+    }
+
+    val accentContainer = if (dark) {
+        resolvedAccent.copy(alpha = 0.24f)
+    } else {
+        resolvedAccent.copy(alpha = 0.14f)
+    }
+    val onAccentContainer = if (dark) Color.White else Color(0xFF1C1C1E)
+
+    val scheme = if (dark) {
+        val styled = if (settings.pureBlack) base.toPureBlack() else base.toNeutralDark()
+        styled.copy(
+            primary = resolvedAccent,
+            onPrimary = onAccent,
+            primaryContainer = accentContainer,
+            onPrimaryContainer = onAccentContainer,
+            tertiary = resolvedAccent,
+            onTertiary = onAccent,
+        )
+    } else {
+        base.toCleanLight().copy(
+            primary = resolvedAccent,
+            onPrimary = onAccent,
+            primaryContainer = accentContainer,
+            onPrimaryContainer = onAccentContainer,
+            tertiary = resolvedAccent,
+            onTertiary = onAccent,
+        )
+    }
     val shapes = shapesFor(expressive)
 
     MaterialTheme(
@@ -118,6 +249,8 @@ fun OpenTuneTheme(
         shapes = shapes,
     ) {
         CompositionLocalProvider(
+            LocalOneCraftThemeState provides themeState,
+            LocalOneCraftPalette provides palette,
             LocalArtworkSeed provides artworkSeed,
             LocalAppShapes provides shapes,
             com.tanmaydatta.onecraft.ui.components.LocalFocusRingColor provides MaterialTheme.colorScheme.primary,
@@ -127,29 +260,33 @@ fun OpenTuneTheme(
 }
 
 /**
- * A dark scheme seeded from artwork, for the full player: it always reads as
- * a dark, immersive surface whatever the app theme is.
+ * A dark glass scheme for the full audio player: always reads as an immersive
+ * dark surface whatever the app theme is, while keeping the primary Play/Pause
+ * button & key accents locked to the user's selected accent color (never drifting
+ * purple/periwinkle from cool album artwork).
  */
 @Composable
 fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false, active: Boolean = true, content: @Composable () -> Unit) {
     val expressive = expressiveLook()
-    val legacyIndigo = 0xFF6366F1.toInt()
-    val voxAccent = Color(0xFFFA243C)
-    val effectiveSeed = seed ?: if (settings.seedColor == legacyIndigo) voxAccent else Color(settings.seedColor)
+    val userAccent = resolveOneCraftAccent(settings.seedColor)
+    val onAccent = contrastInkFor(userAccent)
+    val effectiveSeed = seed ?: userAccent
     val rawScheme = rememberDynamicColorScheme(
         seedColor = effectiveSeed,
         isDark = true,
         isAmoled = true,
         style = if (expressive) PaletteStyle.Content else PaletteStyle.Vibrant,
     )
-    // Enforce crisp #000000 / #1C1C1E / #FA243C dark glass player tones so buttons & scrubber never drift purple/pink
+    // Keep immersive #000000 / #1C1C1E dark glass surfaces and lock primary/tertiary to user accentColor.
     val scheme = rawScheme.toPureBlack().copy(
-        primary = if (seed == null && settings.seedColor == legacyIndigo) voxAccent else rawScheme.primary,
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFF2C2C2E),
+        primary = userAccent,
+        onPrimary = onAccent,
+        primaryContainer = userAccent.copy(alpha = 0.24f),
         onPrimaryContainer = Color.White,
         secondary = Color.White,
-        tertiary = if (seed == null && settings.seedColor == legacyIndigo) voxAccent else rawScheme.primary,
+        onSecondary = Color.Black,
+        tertiary = userAccent,
+        onTertiary = onAccent,
     )
     val amoled = settings.playerBackground == com.tanmaydatta.onecraft.data.settings.PlayerBackground.AMOLED
     val playerScheme = if (neutral) scheme.copy(
@@ -158,12 +295,23 @@ fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false,
         onBackground = Color.White, onSurfaceVariant = Color(0xFF9A9AA0),
         surfaceContainer = Color(0xFF1C1C1E), surfaceContainerHigh = Color(0xFF2C2C2E),
     ) else scheme
+    val playerPalette = remember(userAccent, neutral) {
+        buildOneCraftPalette(
+            isDark = true,
+            pureBlack = true,
+            accent = if (neutral) Color.White else userAccent,
+        )
+    }
     MaterialTheme(
         colorScheme = if (!active) MaterialTheme.colorScheme else if (amoled) rememberSteadyScheme(playerScheme.toPureBlack()) else playerScheme.animated(),
         typography = rememberAppTypography(settings),
         shapes = shapesFor(expressive),
     ) {
-        CompositionLocalProvider(LocalAppShapes provides shapesFor(expressive), content = content)
+        CompositionLocalProvider(
+            LocalOneCraftPalette provides playerPalette,
+            LocalAppShapes provides shapesFor(expressive),
+            content = content,
+        )
     }
 }
 
@@ -184,6 +332,40 @@ private fun ColorScheme.toPureBlack(): ColorScheme = copy(
     onSurfaceVariant = Color(0xFF9A9AA0),
     outline = Color(0xFF48484A),
     outlineVariant = Color(0xFF2C2C2E),
+)
+
+/** Standard dark mode surfaces when pureBlack/AMOLED is off. */
+private fun ColorScheme.toNeutralDark(): ColorScheme = copy(
+    background = Color(0xFF0E0E10),
+    surface = Color(0xFF0E0E10),
+    surfaceVariant = Color(0xFF2C2C2E),
+    surfaceContainerLowest = Color(0xFF0A0A0C),
+    surfaceContainerLow = Color(0xFF161618),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    onSurface = Color(0xFFFFFFFF),
+    onBackground = Color(0xFFFFFFFF),
+    onSurfaceVariant = Color(0xFF9A9AA0),
+    outline = Color(0xFF48484A),
+    outlineVariant = Color(0xFF2C2C2E),
+)
+
+/** Clean Apple-inspired light surfaces with crisp contrast. */
+private fun ColorScheme.toCleanLight(): ColorScheme = copy(
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFE5E5EA),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F7FA),
+    surfaceContainer = Color(0xFFF2F2F7),
+    surfaceContainerHigh = Color(0xFFE5E5EA),
+    surfaceContainerHighest = Color(0xFFD1D1D6),
+    onSurface = Color(0xFF000000),
+    onBackground = Color(0xFF000000),
+    onSurfaceVariant = Color(0xFF6C6C70),
+    outline = Color(0xFFC7C7CC),
+    outlineVariant = Color(0xFFE5E5EA),
 )
 
 /**

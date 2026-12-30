@@ -237,6 +237,8 @@ fun OneCraftApp(
     var showDockFolderSheet by remember { mutableStateOf(false) }
     var showLocalLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var showLikedLibraryScreen by rememberSaveable { mutableStateOf(false) }
+    var showArtistsLibraryScreen by rememberSaveable { mutableStateOf(false) }
+    var showAlbumsLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var activeLocalPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var startupCrashLog by remember { mutableStateOf<String?>(null) }
@@ -246,6 +248,12 @@ fun OneCraftApp(
     }
     BackHandler(enabled = activeLocalPlaylistId != null) {
         activeLocalPlaylistId = null
+    }
+    BackHandler(enabled = showArtistsLibraryScreen) {
+        showArtistsLibraryScreen = false
+    }
+    BackHandler(enabled = showAlbumsLibraryScreen) {
+        showAlbumsLibraryScreen = false
     }
     BackHandler(enabled = showLikedLibraryScreen) {
         showLikedLibraryScreen = false
@@ -462,7 +470,7 @@ fun OneCraftApp(
                                     modifier = Modifier
                                         .align(Alignment.BottomEnd)
                                         .navigationBarsPadding()
-                                        .padding(end = 16.dp, bottom = if (!useNavigationRail) 94.dp else 20.dp)
+                                        .padding(end = 16.dp, bottom = if (!useNavigationRail) 108.dp else 20.dp)
                                 ) {
                                     val miniPlaybackState by viewModel.playbackState.collectAsStateWithLifecycle()
                                     FloatingVideoMiniplayer(
@@ -658,6 +666,9 @@ fun OneCraftApp(
                                             onOpenLiked = { showLikedLibraryScreen = true },
                                             onOpenDownloads = { viewModel.openDownloadsManager(true) },
                                             onOpenLocalDevice = { showLocalLibraryScreen = true },
+                                            onOpenArtists = { showArtistsLibraryScreen = true },
+                                            onOpenAlbums = { showAlbumsLibraryScreen = true },
+                                            onCreatePlaylist = { viewModel.openCreatePlaylistDialog() },
                                             onOpenPlaylist = { plId -> activeLocalPlaylistId = plId },
                                             onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
@@ -801,6 +812,34 @@ fun OneCraftApp(
                         onBack = { showLikedLibraryScreen = false },
                     )
                 }
+            }
+
+            // Full-Screen Artists Library Overlay
+            AnimatedVisibility(
+                visible = showArtistsLibraryScreen && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                com.tanmaydatta.onecraft.ui.music.LibraryArtistsScreen(
+                    tracks = tracks,
+                    contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                    onPlayTrack = viewModel::playTrack,
+                    onBack = { showArtistsLibraryScreen = false },
+                )
+            }
+
+            // Full-Screen Albums Library Overlay
+            AnimatedVisibility(
+                visible = showAlbumsLibraryScreen && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                com.tanmaydatta.onecraft.ui.music.LibraryAlbumsScreen(
+                    tracks = tracks,
+                    contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                    onPlayTrack = viewModel::playTrack,
+                    onBack = { showAlbumsLibraryScreen = false },
+                )
             }
 
             // Full-Screen Local Playlist Overlay
@@ -1180,6 +1219,10 @@ fun OneCraftApp(
                     onPauseAll = viewModel::pauseAllDownloads,
                     onResumeAll = viewModel::resumeAllDownloads,
                     onRetryDownload = viewModel::retryDownload,
+                    onRetryAllFailed = viewModel::retryAllFailedDownloads,
+                    onClearFailed = viewModel::clearFailedDownloads,
+                    onBatchStartDownload = { raw, preset -> viewModel.startDownload(raw, null, preset) },
+                    onBatchAutoTag = viewModel::batchAutoTagUntagged,
                     onOpenNewDownload = { viewModel.openDownloadSheet() },
                     onShareTrack = viewModel::shareTrack,
                     onDeleteTrack = viewModel::deleteTrack,

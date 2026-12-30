@@ -201,12 +201,16 @@ import com.tanmaydatta.onecraft.nativecore.OneCraftCoreBridge
 import com.tanmaydatta.onecraft.playback.PlaybackUiState
 import com.tanmaydatta.onecraft.ui.component.SmartSourceAvatar
 import com.tanmaydatta.onecraft.ui.component.YouTubeStyleVideoCard
+import androidx.compose.material3.darkColorScheme
 import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
+import com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks
 import com.tanmaydatta.onecraft.ui.component.formatDuration
 import com.tanmaydatta.onecraft.ui.component.rememberSizedImageRequest
 import com.tanmaydatta.onecraft.ui.component.rememberVideoFrameImageRequest
 import com.tanmaydatta.onecraft.ui.screens.VideoAspectRatioMode
 import com.tanmaydatta.onecraft.ui.screens.VideoChapterItem
+import com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette
+import com.tanmaydatta.onecraft.ui.theme.contrastInkFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -464,14 +468,16 @@ fun OpenTuneVideoPlayerView(
         if (chapters.isEmpty()) null
         else chapters.lastOrNull { playbackState.positionMs >= it.startMs } ?: chapters.first()
     }
-    val otherVideos = remember(allVideos, track.id) { allVideos.filter { it.id != track.id } }
-    val nextSuggestedVideo = remember(allVideos, track.id) {
-        if (allVideos.size <= 1) null
-        else {
-            val idx = allVideos.indexOfFirst { it.id == track.id }
-            if (idx >= 0) allVideos[(idx + 1) % allVideos.size] else allVideos.firstOrNull { it.id != track.id }
-        }
+    val otherVideos = remember(allVideos, track.id, track.uriString, track.sizeBytes) {
+        dedupeMediaTracks(
+            allVideos.filter { candidate ->
+                candidate.id != track.id &&
+                    (track.uriString.isBlank() || !candidate.uriString.equals(track.uriString, ignoreCase = true)) &&
+                    !(track.sizeBytes > 10_000L && candidate.sizeBytes == track.sizeBytes)
+            }
+        )
     }
+    val nextSuggestedVideo = remember(otherVideos) { otherVideos.firstOrNull() }
 
     val syncedLines = lyricsState.activeResult?.lines.orEmpty()
     val fallbackSyncedLine = remember(syncedLines, playbackState.positionMs) {
@@ -658,11 +664,56 @@ fun OpenTuneVideoPlayerView(
     val edgeGuardPx = with(density) { 48.dp.toPx() }
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
 
-    val surfaceBg = if (isFullScreen || isInPipMode) Color.Black else MaterialTheme.colorScheme.background
+    val watchAccent = LocalOneCraftPalette.current.accent
+    val watchDarkScheme = remember(watchAccent) {
+        val onAcc = contrastInkFor(watchAccent)
+        darkColorScheme(
+            primary = watchAccent,
+            onPrimary = onAcc,
+            primaryContainer = watchAccent.copy(alpha = 0.24f),
+            onPrimaryContainer = Color.White,
+            secondary = Color.White,
+            onSecondary = Color.Black,
+            background = Color.Black,
+            onBackground = Color.White,
+            surface = Color.Black,
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF2C2C2E),
+            onSurfaceVariant = Color(0xFF8E8E93),
+            surfaceContainerLowest = Color.Black,
+            surfaceContainerLow = Color(0xFF141416),
+            surfaceContainer = Color(0xFF1C1C1E),
+            surfaceContainerHigh = Color(0xFF2C2C2E),
+            surfaceContainerHighest = Color(0xFF3A3A3C),
+            outline = Color(0xFF48484A),
+            outlineVariant = Color(0xFF2C2C2E),
+        )
+    }
+    val appWasDark = LocalOneCraftPalette.current.isDark
+    DisposableEffect(view, appWasDark) {
+        val activity = context.findVideoHostActivity()
+        val controller = runCatching {
+            activity?.window?.let { if (!view.isInEditMode) WindowCompat.getInsetsController(it, view) else null }
+        }.getOrNull()
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
+        runCatching {
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            runCatching {
+                controller?.isAppearanceLightStatusBars = prevLightStatus ?: !appWasDark
+                controller?.isAppearanceLightNavigationBars = prevLightNav ?: !appWasDark
+            }
+        }
+    }
+
+    MaterialTheme(colorScheme = watchDarkScheme) {
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(surfaceBg)
+            .background(Color.Black)
             .testTag("video_player_screen")
     ) {
         val viewportWidth = maxWidth
@@ -675,6 +726,10 @@ fun OpenTuneVideoPlayerView(
             val controller = runCatching {
                 activity?.window?.let { if (!view.isInEditMode) WindowCompat.getInsetsController(it, view) else null }
             }.getOrNull()
+            runCatching {
+                controller?.isAppearanceLightStatusBars = false
+                controller?.isAppearanceLightNavigationBars = false
+            }
             if (!isInPipMode && (isFullScreen || isLandscapeViewport)) {
                 runCatching {
                     controller?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1135,7 +1190,7 @@ fun OpenTuneVideoPlayerView(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+                    .background(Color.Black)
                     .statusBarsPadding()
             ) {
                 videoSurfaceBlock(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
@@ -1418,6 +1473,7 @@ fun OpenTuneVideoPlayerView(
             onSelectVideo = { selected -> onSelectVideo(selected); controlsVisible = true; interactionTick++ },
             onDismiss = { showMoreVideos = false; interactionTick++ }
         )
+    }
     }
 }
 

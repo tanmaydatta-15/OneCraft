@@ -82,7 +82,7 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(androidx.compose.ui.graphics.Color(0xE61C1C1E)),
+            .background(MaterialTheme.colorScheme.surfaceContainer),
         content = content,
     )
 }
@@ -92,7 +92,21 @@ fun RowDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = 60.dp, end = 16.dp),
         thickness = 0.5.dp,
-        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+    )
+}
+
+/** Subtle accent-tinted pill marking whichever network quality row is active right now. */
+@Composable
+fun InUseBadge(modifier: Modifier = Modifier) {
+    Text(
+        text = com.tanmaydatta.onecraft.ui.theme.tr("IN USE"),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
@@ -140,7 +154,7 @@ fun SettingRow(
                 leading()
                 Box(Modifier.width(16.dp))
             } else if (icon != null) {
-                Icon(icon, null, tint = androidx.compose.ui.graphics.Color(0xFFFA243C).copy(alpha = alpha), modifier = Modifier.size(22.dp))
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha), modifier = Modifier.size(22.dp))
                 Box(Modifier.width(18.dp))
             }
             Column(Modifier.weight(1f)) {
@@ -203,6 +217,8 @@ fun NavRow(
     enabled: Boolean = true,
     /** A small pill on the right, like a version number; null shows none. */
     badge: String? = null,
+    /** When true, styles [badge] with the primary accent container tint (e.g. `IN USE`). */
+    badgeHighlighted: Boolean = false,
     /** Working: a small spinner stands where the arrow goes, and the row doesn't open until it is done. */
     busy: Boolean = false,
     /** See [SettingRow]: what turns the setting on, shown while it's off. */
@@ -219,11 +235,14 @@ fun NavRow(
                 Text(
                     badge,
                     style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha),
+                    fontWeight = if (badgeHighlighted) FontWeight.Bold else FontWeight.SemiBold,
+                    color = (if (badgeHighlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant).copy(alpha = alpha),
                     modifier = Modifier
                         .padding(end = 6.dp)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(50))
+                        .background(
+                            if (badgeHighlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            RoundedCornerShape(50),
+                        )
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
             }

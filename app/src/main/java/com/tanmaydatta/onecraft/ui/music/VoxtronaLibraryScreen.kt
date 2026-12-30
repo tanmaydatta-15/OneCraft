@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
 import com.tanmaydatta.onecraft.data.model.MediaSource
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import com.tanmaydatta.onecraft.data.model.MediaType
@@ -65,6 +67,9 @@ fun VoxtronaLibraryScreen(
     onOpenLiked: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocalDevice: () -> Unit,
+    onOpenArtists: () -> Unit = onOpenLocalDevice,
+    onOpenAlbums: () -> Unit = onOpenLiked,
+    onCreatePlaylist: () -> Unit = {},
     onOpenPlaylist: (String) -> Unit,
     onOpenDownloader: () -> Unit,
     onOpenPdf: () -> Unit,
@@ -72,7 +77,9 @@ fun VoxtronaLibraryScreen(
     onPlayTracks: (MediaTrack, List<MediaTrack>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO } }
+    val audioTracks = remember(tracks) {
+        com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks(tracks.filter { it.mediaType == MediaType.AUDIO })
+    }
     val likedTracks = remember(audioTracks) { audioTracks.filter { it.isLiked } }
     val downloadedTracks = remember(tracks) {
         tracks.filter { it.source == MediaSource.DOWNLOADED || it.source == MediaSource.EXPORTED }
@@ -82,11 +89,14 @@ fun VoxtronaLibraryScreen(
             .ifEmpty { audioTracks }
     }
     val mostPlayed = remember(audioTracks) { audioTracks.sortedByDescending { it.playCount }.filter { it.playCount > 0 } }
-    val likedAlbumsCount = remember(likedTracks) {
-        likedTracks.map { it.album.trim() }.filter { it.isNotBlank() }.distinct().size
+    val albumsCount = remember(audioTracks) {
+        audioTracks.map { it.album.trim().ifBlank { "Singles & Downloads" } }.distinct().size
     }
-    val followedArtistsCount = remember(audioTracks) {
-        audioTracks.map { it.artist.trim() }.filter { it.isNotBlank() && !it.equals("<unknown>", true) }.distinct().size
+    val artistsCount = remember(audioTracks) {
+        audioTracks.map { com.tanmaydatta.onecraft.ui.component.cleanArtistLabel(it).trim() }
+            .filter { it.isNotBlank() && !it.equals("<unknown>", true) }
+            .distinct()
+            .size
     }
     val totalMinutes = remember(audioTracks) {
         audioTracks.sumOf {
@@ -126,12 +136,14 @@ fun VoxtronaLibraryScreen(
                         .padding(horizontal = 18.dp)
                         .testTag("library_replay_hero"),
                 ) {
+                    val accent = VoxPalette.Accent
+                    val heroTint = lerp(VoxPalette.Card, accent, if (VoxPalette.IsDark) 0.22f else 0.12f)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFF2B131A), VoxPalette.Card),
+                                    listOf(heroTint, VoxPalette.Card),
                                 ),
                             )
                             .padding(18.dp),
@@ -142,13 +154,13 @@ fun VoxtronaLibraryScreen(
                             modifier = Modifier
                                 .size(52.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(VoxPalette.Accent),
+                                .background(accent),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoGraph,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = VoxPalette.OnAccent,
                                 modifier = Modifier.size(28.dp),
                             )
                         }
@@ -192,12 +204,13 @@ fun VoxtronaLibraryScreen(
                             .fillMaxHeight()
                             .testTag("library_favorites_tile"),
                     ) {
+                        val favAccent = VoxPalette.Accent
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(Color(0xFFFA243C), Color(0xFF7D0D22)),
+                                        listOf(favAccent, lerp(favAccent, Color.Black, 0.56f)),
                                     ),
                                 )
                                 .padding(14.dp),
@@ -306,11 +319,11 @@ fun VoxtronaLibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     LibraryMiniTile(
-                        title = "Followed",
-                        count = "$followedArtistsCount artists",
+                        title = "Artists",
+                        count = "$artistsCount ${if (artistsCount == 1) "artist" else "artists"}",
                         icon = Icons.Rounded.Person,
-                        onClick = onOpenLocalDevice,
-                        modifier = Modifier.weight(1f),
+                        onClick = onOpenArtists,
+                        modifier = Modifier.weight(1f).testTag("library_artists_tile"),
                     )
                     LibraryMiniTile(
                         title = "Most played",
@@ -323,50 +336,97 @@ fun VoxtronaLibraryScreen(
                                 onOpenReplay()
                             }
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("library_most_played_tile"),
                     )
                     LibraryMiniTile(
-                        title = "Liked albums",
-                        count = "$likedAlbumsCount albums",
+                        title = "Albums",
+                        count = "$albumsCount ${if (albumsCount == 1) "album" else "albums"}",
                         icon = Icons.Rounded.Album,
-                        onClick = onOpenLiked,
-                        modifier = Modifier.weight(1f),
+                        onClick = onOpenAlbums,
+                        modifier = Modifier.weight(1f).testTag("library_albums_tile"),
                     )
                 }
             }
 
-            // Playlists row
+            // Playlists row with direct Create Playlist action
             item(key = "lib_playlists_header") {
-                VoxSectionHeader(
-                    title = "Playlists",
-                    actionLabel = if (playlists.isNotEmpty()) "${playlists.size}" else null,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (playlists.isNotEmpty()) "Playlists (${playlists.size})" else "Playlists",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
+                        ),
+                        color = VoxPalette.TextPrimary,
+                    )
+                    Surface(
+                        onClick = onCreatePlaylist,
+                        shape = CircleShape,
+                        color = VoxPalette.AccentSoft,
+                        border = BorderStroke(0.6.dp, VoxPalette.Accent.copy(alpha = 0.45f)),
+                        modifier = Modifier.testTag("library_create_playlist_btn"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Create playlist",
+                                tint = VoxPalette.Accent,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "New",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = VoxPalette.Accent,
+                            )
+                        }
+                    }
+                }
             }
             item(key = "lib_playlists_row") {
                 if (playlists.isEmpty()) {
                     Surface(
-                        onClick = onOpenDownloader,
+                        onClick = onCreatePlaylist,
                         shape = RoundedCornerShape(18.dp),
                         color = VoxPalette.Card,
                         border = BorderStroke(0.5.dp, VoxPalette.Divider),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp),
+                            .padding(horizontal = 18.dp)
+                            .testTag("library_empty_create_playlist_card"),
                     ) {
                         Row(
                             modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Rounded.PlaylistPlay, contentDescription = null, tint = VoxPalette.Accent)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(VoxPalette.AccentSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, tint = VoxPalette.Accent)
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "No playlists yet",
+                                    text = "Create your first playlist",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = VoxPalette.TextPrimary,
                                 )
                                 Text(
-                                    text = "Create or import a playlist from Downloader",
+                                    text = "Organize local and downloaded tracks in one tap",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = VoxPalette.TextSecondary,
                                 )

@@ -202,11 +202,106 @@ fun formatPlayCount(count: Int): String = when {
     else -> "$count plays"
 }
 
+private val CodecSuffixTailRegex = Regex(
+    """\s*[•·|]\s*(?:(?:aac|opus|mp3|m4a|flac|wav|ogg|webm|direct|newpipe|innertube|local|stream|audio|video|hi-res|lossless|hq|hd|\d+\s*kbps|youtube(?:\s+music)?|spotify)\s*[•·|]?\s*)+$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private val ParenCodecTailRegex = Regex(
+    """\s*\((?:aac|opus|mp3|m4a|flac|wav|ogg|webm|newpipe|direct|local|audio|video|official\s+(?:music\s+)?video|lyric(?:s)?\s+video)[^)]*\)\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+/** Strips codec/source suffixes such as `· AAC·NewPipe · M4A` from display artist/subtitle strings. */
+fun stripCodecSuffixes(raw: String): String {
+    var s = raw.trim()
+    if (s.isBlank()) return ""
+    repeat(3) {
+        val next = s.replace(CodecSuffixTailRegex, "").replace(ParenCodecTailRegex, "").trim()
+        if (next == s) return@repeat
+        s = next
+    }
+    if (s.contains("·") || s.contains("•")) {
+        val parts = s.split(Regex("""\s*[·•]\s*"""))
+            .map { it.trim() }
+            .filter { p ->
+                val n = p.lowercase(Locale.US)
+                n.isNotBlank() &&
+                    n !in setOf(
+                        "aac", "opus", "mp3", "m4a", "flac", "wav", "ogg", "webm",
+                        "direct", "newpipe", "innertube", "local", "stream", "audio", "video",
+                        "aac·newpipe", "opus·newpipe", "youtube music", "youtube", "lossless", "hi-res",
+                    ) &&
+                    !n.endsWith("kbps")
+            }
+        s = parts.joinToString(" · ")
+    }
+    return s.trim()
+}
+
+private fun isUnknownArtistValue(raw: String): Boolean {
+    val norm = raw.trim().lowercase(Locale.US)
+    return norm.isBlank() ||
+        norm == "unknown" ||
+        norm == "unknown artist" ||
+        norm == "<unknown>" ||
+        norm == "local audio" ||
+        norm == "local video" ||
+        norm == "onecraft download" ||
+        norm == "onecraft video"
+}
+
+private fun normalizedTrackStemKey(raw: String): String =
+    raw.substringBeforeLast('.')
+        .lowercase(Locale.US)
+        .replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), " ")
+        .replace(Regex("""[^a-z0-9]+"""), " ")
+        .trim()
+
+private fun trackMetadataScore(t: MediaTrack): Int {
+    var score = 0
+    if (!isUnknownArtistValue(stripCodecSuffixes(t.artist))) score += 10
+    if (!t.artworkUriString.isNullOrBlank()) score += 8
+    if (t.artworkResId != null && t.artworkResId != 0) score += 4
+    if (t.album.isNotBlank() && !t.album.equals("Unknown Album", ignoreCase = true)) score += 3
+    if (t.playCount > 0) score += 2
+    if (t.isLiked) score += 2
+    return score
+}
+
+/**
+ * Deduplicates MediaTrack lists by URI, exact byte size (per media type), and normalized title stem,
+ * always keeping the copy with the richest artist/artwork metadata.
+ */
+fun dedupeMediaTracks(input: List<MediaTrack>): List<MediaTrack> {
+    if (input.size <= 1) return input
+    val sorted = input.sortedByDescending { trackMetadataScore(it) }
+    val result = mutableListOf<MediaTrack>()
+    val seenUris = HashSet<String>()
+    val seenSizes = HashSet<String>()
+    val seenTitleKeys = HashSet<String>()
+
+    for (track in sorted) {
+        val uriKey = track.uriString.trim().lowercase(Locale.US)
+        if (uriKey.isNotBlank() && uriKey in seenUris) continue
+
+        val sizeKey = if (track.sizeBytes > 10_000L) "${track.mediaType.name}:${track.sizeBytes}" else null
+        if (sizeKey != null && sizeKey in seenSizes) continue
+
+        val titleKey = normalizedTrackStemKey(track.title)
+        if (titleKey.isNotBlank() && titleKey in seenTitleKeys) continue
+
+        if (uriKey.isNotBlank()) seenUris += uriKey
+        if (sizeKey != null) seenSizes += sizeKey
+        if (titleKey.isNotBlank()) seenTitleKeys += titleKey
+        result += track
+    }
+    return result
+}
+
 fun cleanArtistLabel(track: MediaTrack): String {
-    val raw = track.artist.trim()
-    val missing = raw.isBlank() ||
-        raw.equals("<unknown>", ignoreCase = true) ||
-        raw.equals("Unknown Artist", ignoreCase = true)
+    val raw = stripCodecSuffixes(track.artist)
+    val missing = isUnknownArtistValue(raw)
     if (!missing) return raw
     val title = track.title.trim()
     if (title.contains(" - ")) {

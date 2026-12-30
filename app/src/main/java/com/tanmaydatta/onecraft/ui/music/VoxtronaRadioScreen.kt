@@ -48,8 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import com.tanmaydatta.onecraft.data.model.MediaType
+import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
 
 private data class RadioMoodTile(
     val title: String,
@@ -116,13 +118,18 @@ fun VoxtronaRadioScreen(
                         }
                         .testTag("radio_your_station_card"),
                 ) {
+                    val radioAccent = VoxPalette.Accent
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(210.dp)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(Color(0xFFFA243C), Color(0xFF6B0F26), Color(0xFF1C1C1E)),
+                                    listOf(
+                                        radioAccent,
+                                        lerp(radioAccent, Color.Black, 0.56f),
+                                        Color(0xFF1C1C1E),
+                                    ),
                                 ),
                             ),
                     ) {
@@ -275,7 +282,7 @@ fun VoxtronaRadioScreen(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = track.artist.ifBlank { "Station" },
+                                        text = cleanArtistLabel(track),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = VoxPalette.TextSecondary,
                                         maxLines = 1,

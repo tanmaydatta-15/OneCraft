@@ -66,32 +66,29 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tanmaydatta.onecraft.playback.PlaybackUiState
+import androidx.compose.runtime.ReadOnlyComposable
+import com.tanmaydatta.onecraft.ui.component.stripCodecSuffixes
+import com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette
 import kotlin.math.roundToInt
 
-/** Apple Music / Voxtrona–inspired OLED dark glass tokens. */
+/** Theme-reactive OneCraft palette backed by [LocalOneCraftPalette]. */
 object VoxPalette {
-    val Bg = Color(0xFF000000)
-    val Card = Color(0xFF1C1C1E)
-    val CardHigh = Color(0xFF2C2C2E)
-    val CardPressed = Color(0xFF3A3A3C)
-    val Accent = Color(0xFFFA243C)
-    val AccentSoft = Color(0x33FA243C)
-    val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFF9A9AA0)
-    val TextTertiary = Color(0xFF6E6E73)
-    val Divider = Color.White.copy(alpha = 0.08f)
-    val GlassFill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Color(0xD91C1C1E)
-    } else {
-        Color(0xEE1C1C1E)
-    }
-    val GlassPillFill = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        Color(0xCC18181A)
-    } else {
-        Color(0xEC18181A)
-    }
-    val GlassBorder = Color.White.copy(alpha = 0.14f)
-    val ActiveTabPill = Color.White.copy(alpha = 0.14f)
+    val Bg: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.bg
+    val Card: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.card
+    val CardHigh: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.cardHigh
+    val CardPressed: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.cardPressed
+    val Accent: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.accent
+    val AccentSoft: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.accentSoft
+    val OnAccent: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.onAccent
+    val TextPrimary: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.textPrimary
+    val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.textSecondary
+    val TextTertiary: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.textTertiary
+    val Divider: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.divider
+    val GlassFill: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.glassFill
+    val GlassPillFill: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.glassPillFill
+    val GlassBorder: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.glassBorder
+    val ActiveTabPill: Color @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.activeTabPill
+    val IsDark: Boolean @Composable @ReadOnlyComposable get() = LocalOneCraftPalette.current.isDark
 }
 
 data class VoxDockTabItem(
@@ -205,7 +202,7 @@ fun VoxGlassDock(
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = "Search",
-                    tint = Color.White,
+                    tint = if (searchSelected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
                     modifier = Modifier.size(25.dp),
                 )
             }
@@ -297,7 +294,7 @@ fun VoxMiniPlayerPill(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE),
                         )
-                        val artistText = track.artist.ifBlank { "Local audio" }
+                        val artistText = stripCodecSuffixes(track.artist).ifBlank { "Local audio" }
                         Text(
                             text = artistText,
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
@@ -313,7 +310,7 @@ fun VoxMiniPlayerPill(
                         Icon(
                             imageVector = if (playbackState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (playbackState.isPlaying) "Pause" else "Play",
-                            tint = Color.White,
+                            tint = VoxPalette.TextPrimary,
                             modifier = Modifier.size(28.dp),
                         )
                     }
@@ -324,7 +321,7 @@ fun VoxMiniPlayerPill(
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = "Next track",
-                            tint = Color.White.copy(alpha = 0.9f),
+                            tint = VoxPalette.TextPrimary.copy(alpha = 0.88f),
                             modifier = Modifier.size(26.dp),
                         )
                     }
@@ -337,7 +334,7 @@ fun VoxMiniPlayerPill(
                             .padding(bottom = 3.dp)
                             .height(2.dp)
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f)),
+                            .background(VoxPalette.TextPrimary.copy(alpha = 0.14f)),
                     ) {
                         Box(
                             modifier = Modifier
@@ -553,7 +550,7 @@ fun VoxArtwork(
         modifier = base
             .clip(RoundedCornerShape(cornerRadius))
             .background(Brush.linearGradient(fallbackGradient))
-            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(cornerRadius)),
+            .border(0.5.dp, VoxPalette.Divider, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

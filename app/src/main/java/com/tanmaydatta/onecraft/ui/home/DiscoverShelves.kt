@@ -116,6 +116,7 @@ internal fun DiscoverShelfSection(
     val sourceBadge = when (shelf.source) {
         MusicSourceKind.LOCAL -> "Local"
         MusicSourceKind.YOUTUBE_MUSIC -> "YouTube Music"
+        MusicSourceKind.YOUTUBE -> "YouTube"
         MusicSourceKind.APPLE_MUSIC -> if (shelf.isLiveApi) "Apple Music API" else "Apple Charts"
         MusicSourceKind.SPOTIFY -> if (shelf.isLiveApi) "Spotify API" else "Popular Charts"
     }

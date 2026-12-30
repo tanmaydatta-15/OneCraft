@@ -2987,10 +2987,12 @@ private fun RowScope.TitleRow(
         // Each artist's name opens their own page; in the player, the whole line opens the song sheet.
         val named = menu?.viewArtistNamed?.takeIf { !song.videoId.startsWith("local:") && songSheet == null }
         val sheetTap = if (songSheet != null) Modifier.quietTap("Song info", songSheet) else Modifier
+        val cleanArtist = com.tanmaydatta.onecraft.ui.component.stripCodecSuffixes(song.artist)
+            .ifBlank { song.artist }
         if (poster && !compact) {
             // In capitals; a tapped name is matched back to how the song spells it.
             com.tanmaydatta.onecraft.ui.components.ArtistLinks(
-                song.artist.uppercase(),
+                cleanArtist.uppercase(),
                 onArtist = named?.let { open ->
                     { name: String ->
                         open(
@@ -2998,7 +3000,7 @@ private fun RowScope.TitleRow(
                             Regex(
                                 Regex.escape(name),
                                 RegexOption.IGNORE_CASE
-                            ).find(song.artist)?.value ?: name
+                            ).find(cleanArtist)?.value ?: name
                         )
                     }
                 },
@@ -3011,7 +3013,7 @@ private fun RowScope.TitleRow(
                 modifier = Modifier.padding(top = 4.dp).then(sheetTap),
             )
         } else com.tanmaydatta.onecraft.ui.components.ArtistLinks(
-            song.artist,
+            cleanArtist,
             onArtist = named?.let { open -> { name: String -> open(song, name) } },
             explicit = song.isExplicit == true,
             style = if (apple) MaterialTheme.typography.titleLarge.copy(color = Color.White.copy(alpha = 0.72f))

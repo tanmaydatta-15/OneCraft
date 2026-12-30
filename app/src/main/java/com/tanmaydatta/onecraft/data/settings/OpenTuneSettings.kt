@@ -432,7 +432,7 @@ data class ThemeSettings(
     val colorFromArtwork: Boolean = true,
     val coverColorBackground: Boolean = true,
     val pureBlack: Boolean = true,
-    val seedColor: Int = 0xFF6366F1.toInt(),
+    val seedColor: Int = 0xFFFA243C.toInt(),
     val paletteStyle: PaletteStyleOption = PaletteStyleOption.TonalSpot,
     val playerBackground: PlayerBackground = PlayerBackground.ARTWORK,
     val font: AppFont = AppFont.OUTFIT,
