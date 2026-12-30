@@ -78,6 +78,7 @@ fun VoxtronaRadioScreen(
     onOpenDownloader: () -> Unit,
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSleepTimer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks } }
@@ -104,6 +105,26 @@ fun VoxtronaRadioScreen(
             contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            item(key = "radio_sleep_row") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "On Air Now",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = VoxPalette.TextSecondary,
+                    )
+                    SleepTimerPill(
+                        onClick = onOpenSleepTimer,
+                        testTag = "radio_sleep_timer_pill",
+                    )
+                }
+            }
+
             // Hero: Your station card
             item(key = "your_station_hero") {
                 Surface(

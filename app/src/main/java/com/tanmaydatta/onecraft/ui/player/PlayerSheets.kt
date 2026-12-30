@@ -184,22 +184,34 @@ private fun Unsupported(text: String) {
 }
 
 /**
- * Fast playback speed picker for podcasts and spoken audio: one-tap speed
- * presets (0.75x to 2x) and a fine-tune slider. Changes apply live to Media3/ExoPlayer.
+ * Fast playback speed & pitch picker: one-tap presets and fine-tune sliders.
+ * Changes apply live to Media3/ExoPlayer.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlaybackSpeedSheet(onDismiss: () -> Unit) {
     val sound by AppSettings.sound.collectAsState()
-    val presets = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    val speedPresets = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    val pitchPresets = listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f)
+    val isModified = sound.speed != 1f || sound.pitch != 1f
+
+    fun update(transform: (com.tanmaydatta.onecraft.data.settings.SoundSettings) -> com.tanmaydatta.onecraft.data.settings.SoundSettings) {
+        AppSettings.updateSound(transform)
+        com.tanmaydatta.onecraft.playback.SoundEffects.apply(AppSettings.sound.value)
+    }
 
     FloatingCard(
         onDismiss = onDismiss,
-        title = "Playback speed",
+        title = "Speed & Pitch",
         icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Speed),
-        subtitle = "%.2f×".format(sound.speed),
+        subtitle = "Speed %.2f× • Pitch %.2f×".format(sound.speed, sound.pitch),
         actions = {
-            SheetButton("Reset", onClick = { AppSettings.updateSound { it.copy(speed = 1f) } }, modifier = Modifier.weight(1f), enabled = sound.speed != 1f)
+            SheetButton(
+                "Reset",
+                onClick = { update { it.copy(speed = 1f, pitch = 1f) } },
+                modifier = Modifier.weight(1f),
+                enabled = isModified,
+            )
             SheetButton("Done", onClick = onDismiss, modifier = Modifier.weight(1f), tone = SheetTone.Primary, closes = true)
         },
     ) {
@@ -207,19 +219,42 @@ fun PlaybackSpeedSheet(onDismiss: () -> Unit) {
             Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Text(
+                text = "Speed",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { s ->
+                speedPresets.forEach { s ->
                     val selected = kotlin.math.abs(sound.speed - s) < 0.02f
                     FilterChip(
                         selected = selected,
-                        onClick = { AppSettings.updateSound { it.copy(speed = s) } },
-                        label = { Text(if (s == 1f) "1× (Normal)" else "${s}×".replace(".0×", "×")) },
+                        onClick = { update { it.copy(speed = s) } },
+                        label = { Text(if (s == 1f) "1×" else "${s}×".replace(".0×", "×")) },
                     )
                 }
             }
+            ValueSlider("Speed fine tune", sound.speed, 0.5f..2.5f, format = { "%.2f×".format(it) }) { v ->
+                update { it.copy(speed = v) }
+            }
 
-            ValueSlider("Fine tune", sound.speed, 0.5f..2.5f, format = { "%.2f×".format(it) }) { v ->
-                AppSettings.updateSound { it.copy(speed = v) }
+            Text(
+                text = "Pitch",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pitchPresets.forEach { p ->
+                    val selected = kotlin.math.abs(sound.pitch - p) < 0.02f
+                    FilterChip(
+                        selected = selected,
+                        onClick = { update { it.copy(pitch = p) } },
+                        label = { Text(if (p == 1f) "1×" else "${p}×".replace(".0×", "×")) },
+                    )
+                }
+            }
+            ValueSlider("Pitch fine tune", sound.pitch, 0.5f..2.0f, format = { "%.2f×".format(it) }) { v ->
+                update { it.copy(pitch = v) }
             }
         }
     }

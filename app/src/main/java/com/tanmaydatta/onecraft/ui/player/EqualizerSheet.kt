@@ -514,6 +514,139 @@ fun OpenTuneEqualizerScreen(
                     }
                 }
 
+                // Custom Named Saved EQ Presets (persisted & included in Backup/Restore)
+                var customPresets by remember { mutableStateOf(CustomEqPresetStorage.load(context)) }
+                var showSaveCustomPresetDialog by remember { mutableStateOf(false) }
+                var customPresetName by remember { mutableStateOf("") }
+
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("eq_custom_presets_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Saved Custom Presets",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSurface
+                            )
+                            TextButton(
+                                onClick = {
+                                    haptics.play(GlassFeel.Tick)
+                                    customPresetName = ""
+                                    showSaveCustomPresetDialog = true
+                                },
+                                modifier = Modifier.testTag("eq_save_custom_preset_btn")
+                            ) {
+                                Text("Save Current", fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        if (customPresets.isEmpty()) {
+                            Text(
+                                text = "Tune the curve above, then tap Save Current to keep your own preset.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                customPresets.forEach { preset ->
+                                    Surface(
+                                        onClick = {
+                                            haptics.play(GlassFeel.Tap)
+                                            onApplyTonePadBands(preset.bands)
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = cs.surfaceContainerHigh,
+                                        border = BorderStroke(0.6.dp, cs.outlineVariant.copy(alpha = 0.5f)),
+                                        modifier = Modifier.testTag("eq_custom_preset_${preset.id}")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = preset.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                color = cs.onSurface,
+                                                maxLines = 1
+                                            )
+                                            IconButton(
+                                                onClick = {
+                                                    haptics.play(GlassFeel.Tick)
+                                                    customPresets = CustomEqPresetStorage.delete(context, preset.id)
+                                                }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Delete ${preset.name}",
+                                                    tint = cs.onSurfaceVariant,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showSaveCustomPresetDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showSaveCustomPresetDialog = false },
+                        title = { Text("Save EQ Preset") },
+                        text = {
+                            OutlinedTextField(
+                                value = customPresetName,
+                                onValueChange = { customPresetName = it },
+                                label = { Text("Preset name") },
+                                placeholder = { Text("e.g. Late Night Bass") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("eq_custom_preset_name_input")
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    val trimmed = customPresetName.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        haptics.play(GlassFeel.Tap)
+                                        customPresets = CustomEqPresetStorage.save(context, trimmed, state.bandLevelsDb)
+                                        showSaveCustomPresetDialog = false
+                                    }
+                                },
+                                modifier = Modifier.testTag("eq_custom_preset_confirm_btn")
+                            ) {
+                                Text("Save")
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showSaveCustomPresetDialog = false }) {
+                                Text("Cancel")
+                            }
+                        }
+                    )
+                }
+
                 // Audio Remix DSP (Slowed + Reverb, Nightcore, Bass Boost, Vocal Clarity + Reverb Wet Mix)
                 Surface(
                     shape = RoundedCornerShape(20.dp),
@@ -1017,3 +1150,75 @@ private fun AutoEqSearchSheet(
         }
     }
 }
+
+private data class CustomEqPreset(
+    val id: String,
+    val name: String,
+    val bands: List<Float>,
+)
+
+private object CustomEqPresetStorage {
+    private const val PREFS_NAME = com.tanmaydatta.onecraft.data.backup.OneCraftBackupManager.PREFS_CUSTOM_EQ
+    private const val KEY_JSON = com.tanmaydatta.onecraft.data.backup.OneCraftBackupManager.KEY_CUSTOM_EQ_JSON
+
+    fun load(context: android.content.Context): List<CustomEqPreset> {
+        val raw = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_JSON, "[]")
+            .orEmpty()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { "p_$i" }
+                    val name = obj.optString("name").trim()
+                    val bandsArr = obj.optJSONArray("bands") ?: continue
+                    if (name.isBlank()) continue
+                    val bands = buildList {
+                        for (j in 0 until bandsArr.length()) {
+                            add(bandsArr.optDouble(j, 0.0).toFloat())
+                        }
+                    }
+                    if (bands.isNotEmpty()) {
+                        add(CustomEqPreset(id = id, name = name, bands = bands))
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun save(context: android.content.Context, name: String, bands: List<Float>): List<CustomEqPreset> {
+        val existing = load(context).toMutableList()
+        val id = "eq_${System.currentTimeMillis()}"
+        existing.removeAll { it.name.equals(name.trim(), ignoreCase = true) }
+        existing.add(0, CustomEqPreset(id = id, name = name.trim(), bands = bands))
+        persist(context, existing)
+        return existing
+    }
+
+    fun delete(context: android.content.Context, id: String): List<CustomEqPreset> {
+        val updated = load(context).filterNot { it.id == id }
+        persist(context, updated)
+        return updated
+    }
+
+    private fun persist(context: android.content.Context, items: List<CustomEqPreset>) {
+        val arr = org.json.JSONArray()
+        items.forEach { preset ->
+            val bandsArr = org.json.JSONArray()
+            preset.bands.forEach { bandsArr.put(it.toDouble()) }
+            arr.put(
+                org.json.JSONObject().apply {
+                    put("id", preset.id)
+                    put("name", preset.name)
+                    put("bands", bandsArr)
+                }
+            )
+        }
+        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_JSON, arr.toString())
+            .apply()
+    }
+}
+

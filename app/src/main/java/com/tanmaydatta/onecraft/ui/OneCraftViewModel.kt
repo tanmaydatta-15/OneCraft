@@ -103,6 +103,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 enum class OneCraftTopSheetType {
@@ -353,10 +354,11 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             launch {
+                kotlinx.coroutines.delay(1800L)
                 runCatching { documentRepository.ensureDefaultNoteWorkspace() }
                 runCatching { documentRepository.scanLocalDocuments() }
+                refreshCacheSizes()
             }
-            refreshCacheSizes()
             playbackController.applyAudioEngineSettings(
                 skipSilence = initialSettings.skipSilence,
                 pauseOnHeadsetDisconnect = initialSettings.pauseOnHeadsetDisconnect,
@@ -369,23 +371,26 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             if (initialSettings.autoUpdateEnabled &&
                 (initialSettings.updateRepoSlug.isNotBlank() || initialSettings.directUpdateFeedUrl.isNotBlank())
             ) {
-                val outcome = updateManager.checkForUpdate(
-                    repoInput = initialSettings.updateRepoSlug,
-                    directFeedUrl = initialSettings.directUpdateFeedUrl,
-                    channel = initialSettings.updateChannel
-                )
-                if (outcome is UpdateCheckOutcome.UpdateAvailable) {
-                    _uiState.update {
-                        it.copy(
-                            availableRelease = outcome.release,
-                            latestGitHubRelease = outcome.release,
-                            dismissedOtaBanner = false,
-                            updateCheckResultMessage = "New update ${outcome.release.resolvedVersionLabel} available",
-                            statusBannerMessage = "Update ${outcome.release.resolvedVersionLabel} ready — tap to install"
-                        )
+                launch {
+                    kotlinx.coroutines.delay(3500L)
+                    val outcome = updateManager.checkForUpdate(
+                        repoInput = initialSettings.updateRepoSlug,
+                        directFeedUrl = initialSettings.directUpdateFeedUrl,
+                        channel = initialSettings.updateChannel
+                    )
+                    if (outcome is UpdateCheckOutcome.UpdateAvailable) {
+                        _uiState.update {
+                            it.copy(
+                                availableRelease = outcome.release,
+                                latestGitHubRelease = outcome.release,
+                                dismissedOtaBanner = false,
+                                updateCheckResultMessage = "New update ${outcome.release.resolvedVersionLabel} available",
+                                statusBannerMessage = "Update ${outcome.release.resolvedVersionLabel} ready — tap to install"
+                            )
+                        }
+                    } else if (outcome is UpdateCheckOutcome.UpToDate && outcome.latestRelease != null) {
+                        _uiState.update { it.copy(latestGitHubRelease = outcome.latestRelease) }
                     }
-                } else if (outcome is UpdateCheckOutcome.UpToDate && outcome.latestRelease != null) {
-                    _uiState.update { it.copy(latestGitHubRelease = outcome.latestRelease) }
                 }
             }
             if (initialSettings.lastSeenWhatsNewVersionCode in 1 until BuildConfig.VERSION_CODE) {
@@ -442,8 +447,9 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(4000L)
             allTracks
-                .map { list -> list.filter { it.mediaType == MediaType.VIDEO }.take(12) }
+                .map { list -> list.filter { it.mediaType == MediaType.VIDEO }.take(6) }
                 .distinctUntilChangedBy { list -> list.map { it.id } }
                 .collect { videos ->
                     val existingMap = smartMetadataMap.value
@@ -2984,15 +2990,17 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
     fun refreshCacheSizes() {
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
-            val coilDir = File(app.cacheDir, "image_cache")
+            val coilDir = File(app.cacheDir, "onecraft_image_cache")
+            val legacyCoilDir = File(app.cacheDir, "image_cache")
             val artistDir = File(app.filesDir, "artist_artwork")
-            val artworkBytes = dirSizeBytes(coilDir) + dirSizeBytes(artistDir)
+            val artworkBytes = dirSizeBytes(coilDir) + dirSizeBytes(legacyCoilDir) + dirSizeBytes(artistDir)
 
             val lyricsBytes = lyricsRepository.estimatedCacheSizeBytes()
 
             val updatesDir = File(app.cacheDir, "updates")
             val sharedDir = File(app.cacheDir, "shared")
-            val tempBytes = dirSizeBytes(updatesDir) + dirSizeBytes(sharedDir) +
+            val exportsDir = File(app.cacheDir, "exports")
+            val tempBytes = dirSizeBytes(updatesDir) + dirSizeBytes(sharedDir) + dirSizeBytes(exportsDir) +
                 (app.cacheDir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L)
 
             _uiState.update {
@@ -3013,6 +3021,7 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
                 coil.Coil.imageLoader(app).memoryCache?.clear()
                 coil.Coil.imageLoader(app).diskCache?.clear()
             }
+            runCatching { File(app.cacheDir, "onecraft_image_cache").deleteRecursively() }
             runCatching { File(app.cacheDir, "image_cache").deleteRecursively() }
             runCatching { File(app.filesDir, "artist_artwork").deleteRecursively() }
             refreshCacheSizes()
@@ -3034,12 +3043,58 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             val app = getApplication<Application>()
             runCatching { File(app.cacheDir, "updates").deleteRecursively() }
             runCatching { File(app.cacheDir, "shared").deleteRecursively() }
+            runCatching { File(app.cacheDir, "exports").deleteRecursively() }
             app.cacheDir.listFiles()?.forEach { file ->
                 if (file.isFile) runCatching { file.delete() }
             }
             refreshCacheSizes()
-            showStatus("Cleaned Studio temporary files")
+            showStatus("Cleaned temporary & export files")
         }
+    }
+
+    suspend fun fetchAndCacheLyricsForTrack(track: MediaTrack): Boolean = withContext(Dispatchers.IO) {
+        val providers = lyricsRepository.orderedProviders(settings.value.lyricsPriority)
+        for (provider in providers) {
+            val result = runCatching { lyricsRepository.fetchFromProvider(track, provider) }.getOrNull()
+            if (result != null && result.hasLyrics) {
+                val raw = if (result.isSynced && result.lines.isNotEmpty()) {
+                    result.lines.joinToString("\n") { line ->
+                        val totalMs = line.timeMs.coerceAtLeast(0L)
+                        val min = totalMs / 60_000L
+                        val sec = (totalMs % 60_000L) / 1000L
+                        val hun = (totalMs % 1000L) / 10L
+                        "[%02d:%02d.%02d]%s".format(min, sec, hun, line.text)
+                    }
+                } else {
+                    result.plainText
+                }
+                if (raw.isNotBlank()) {
+                    repository.cacheTrackLyrics(track.id, raw)
+                    return@withContext true
+                }
+            }
+        }
+        false
+    }
+
+    suspend fun fetchAndApplyArtworkForTrack(track: MediaTrack): Boolean = withContext(Dispatchers.IO) {
+        val meta = runCatching { smartMetadataResolver.resolveForTrack(track, forceRefresh = true) }.getOrNull()
+        val artUri = meta?.localPosterPath?.takeIf { it.isNotBlank() }?.let { "file://$it" }
+            ?: meta?.posterUrl?.takeIf { it.isNotBlank() }
+            ?: meta?.originalImageUrl?.takeIf { it.isNotBlank() }
+            ?: return@withContext false
+        runCatching {
+            db.oneCraftDao().updateTrackArtwork(track.id, artUri)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun getDatabaseSizeBytes(): Long {
+        val app = getApplication<Application>()
+        val dbFile = app.getDatabasePath("onecraft.db")
+        val walFile = File(dbFile.path + "-wal")
+        val shmFile = File(dbFile.path + "-shm")
+        return listOf(dbFile, walFile, shmFile).filter { it.exists() }.sumOf { it.length() }
     }
 
     private fun dirSizeBytes(dir: File): Long {

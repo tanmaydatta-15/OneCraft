@@ -322,6 +322,8 @@ object OpenTuneBackendBridge {
         // 2. DSP / Equalizer hook
         SoundEffects.onApply = { sound ->
             runCatching {
+                viewModel.playbackController.setPlaybackSpeed(sound.speed)
+                viewModel.playbackController.setPlaybackPitch(sound.pitch)
                 viewModel.setEqEnabled(sound.equalizer)
                 viewModel.setEqBassBoostEnabled(sound.bassBoost > 0)
                 if (sound.bassBoost > 0) {

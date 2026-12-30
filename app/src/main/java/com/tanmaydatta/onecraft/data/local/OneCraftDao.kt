@@ -13,6 +13,9 @@ interface OneCraftDao {
     @Query("SELECT * FROM track_records ORDER BY dateAdded DESC")
     fun observeAllTracks(): Flow<List<TrackRecordEntity>>
 
+    @Query("SELECT * FROM track_records ORDER BY dateAdded DESC")
+    suspend fun getAllTracksSnapshot(): List<TrackRecordEntity>
+
     @Query("SELECT * FROM track_records WHERE trackId = :trackId LIMIT 1")
     suspend fun getTrackById(trackId: String): TrackRecordEntity?
 
@@ -27,6 +30,9 @@ interface OneCraftDao {
 
     @Query("UPDATE track_records SET playCount = playCount + 1, lastPlayedAt = :timestamp WHERE trackId = :trackId")
     suspend fun incrementPlayCount(trackId: String, timestamp: Long = System.currentTimeMillis())
+
+    @Query("UPDATE track_records SET playCount = :playCount, lastPlayedAt = :lastPlayedAt WHERE trackId = :trackId")
+    suspend fun setTrackPlayStats(trackId: String, playCount: Int, lastPlayedAt: Long)
 
     @Query("UPDATE track_records SET playCount = 0, lastPlayedAt = 0")
     suspend fun clearAllWatchHistory()
@@ -93,6 +99,9 @@ interface OneCraftDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    suspend fun getAllPlaylistsSnapshot(): List<PlaylistEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
@@ -104,6 +113,9 @@ interface OneCraftDao {
 
     @Query("SELECT * FROM playlist_tracks ORDER BY addedAt ASC")
     fun observePlaylistTrackRefs(): Flow<List<PlaylistTrackCrossRef>>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY addedAt ASC")
+    suspend fun getAllPlaylistTrackRefsSnapshot(): List<PlaylistTrackCrossRef>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun addTrackToPlaylist(ref: PlaylistTrackCrossRef)

@@ -62,6 +62,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,6 +129,8 @@ fun SearchScreen(
     onRecognize: (() -> Unit)? = null,
     /** Opens a playlist or saved album the library search found. */
     onOpenList: (LibraryList) -> Unit = {},
+    /** Launches OneCraft's downloader sheet when the user pastes or taps a media URL in Search. */
+    onDownloadUrl: ((String) -> Unit)? = null,
     /**
      * Explore, when it has no tab of its own: it fills the page until the bar
      * is tapped or holds a search, and the bar's back arrow brings it back.
@@ -178,6 +181,20 @@ fun SearchScreen(
     // A pasted link, or an @handle: opened as a shared link would be, not searched for. Search
     // finds big channels; a small podcast is reached by its channel's link.
     val link = remember(query) { pastedLink(query) }
+    val queryUrl = remember(query) { extractFirstHttpUrl(query) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var clipboardUrl by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(focused, query) {
+        if (query.isBlank()) {
+            clipboardUrl = runCatching {
+                val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                extractFirstHttpUrl(clipText)
+            }.getOrNull()
+        } else {
+            clipboardUrl = null
+        }
+    }
 
     fun submit(q: String) {
         focus.clearFocus()
@@ -234,10 +251,27 @@ fun SearchScreen(
                     onSearch = { field.requestFocus(); keyboard?.show() })
             },
             trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { vm.onQueryChange("") }) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear") }
-                } else if (onRecognize != null) {
-                    IconButton(onClick = onRecognize) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.GraphicEq), "Name a song playing nearby") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (queryUrl != null && onDownloadUrl != null) {
+                        IconButton(
+                            onClick = {
+                                focus.clearFocus()
+                                onDownloadUrl(queryUrl)
+                            },
+                            modifier = Modifier.testTag("search_download_url_btn"),
+                        ) {
+                            Icon(
+                                com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
+                                "Download link",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { vm.onQueryChange("") }) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear") }
+                    } else if (onRecognize != null) {
+                        IconButton(onClick = onRecognize) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.GraphicEq), "Name a song playing nearby") }
+                    }
                 }
             },
             colors = TextFieldDefaults.colors(
@@ -261,6 +295,30 @@ fun SearchScreen(
         ) {
             SourceBar(source, vm::setSource, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
                 .onFocusChanged { sourcesFocused = it.hasFocus })
+        }
+
+        if (query.isBlank() && clipboardUrl != null && onDownloadUrl != null) {
+            val detected = clipboardUrl!!
+            PasteDownloadBanner(
+                url = detected,
+                onDownload = {
+                    focus.clearFocus()
+                    onDownloadUrl(detected)
+                },
+                onFillBar = { vm.onQueryChange(detected) },
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            )
+        } else if (queryUrl != null && onDownloadUrl != null) {
+            PasteDownloadBanner(
+                url = queryUrl,
+                title = "Download this link",
+                onDownload = {
+                    focus.clearFocus()
+                    onDownloadUrl(queryUrl)
+                },
+                onFillBar = null,
+                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            )
         }
 
         link?.let { target ->
@@ -313,6 +371,61 @@ internal fun pastedLink(query: String): com.tanmaydatta.onecraft.ui.LinkTarget? 
     // Only a link or a handle: a room code or a word in plain text is a search.
     if (!q.contains("://") && !(q.startsWith("@") && com.tanmaydatta.onecraft.data.ChannelLink.isChannel(q))) return null
     return com.tanmaydatta.onecraft.ui.Links.targetOf(q)
+}
+
+private val SEARCH_HTTP_URL_REGEX = Regex("""https?://[^\s<>"']+""")
+
+private fun extractFirstHttpUrl(text: String): String? {
+    return SEARCH_HTTP_URL_REGEX.find(text.trim())?.value
+}
+
+@Composable
+private fun PasteDownloadBanner(
+    url: String,
+    title: String = "Paste & download link",
+    onDownload: () -> Unit,
+    onFillBar: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onDownload,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+        border = androidx.compose.foundation.BorderStroke(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(
+                com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                Text(
+                    url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (onFillBar != null) {
+                TextButton(onClick = onFillBar) {
+                    Text("Paste", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
 }
 
 /** A row above the results offering to open the pasted link, named for where it leads. */

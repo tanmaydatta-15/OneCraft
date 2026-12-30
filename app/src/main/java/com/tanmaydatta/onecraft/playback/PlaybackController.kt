@@ -888,16 +888,27 @@ class PlaybackController(
                         val fadeOutDur = (dur - pos).coerceIn(500L, 3500L)
                         rampVolume(from = controller.volume.coerceIn(0.2f, 1f), to = 0.15f, durationMs = fadeOutDur)
                     }
+                    val playingNow = controller.isPlaying
                     _uiState.update { state ->
                         if (state.currentTrack == null) state
-                        else state.copy(
-                            positionMs = pos,
-                            durationMs = if (dur > 0L) dur else state.durationMs,
-                            isPlaying = controller.isPlaying
-                        )
+                        else {
+                            val nextDur = if (dur > 0L) dur else state.durationMs
+                            if (state.positionMs == pos && state.durationMs == nextDur && state.isPlaying == playingNow) {
+                                state
+                            } else {
+                                state.copy(
+                                    positionMs = pos,
+                                    durationMs = nextDur,
+                                    isPlaying = playingNow
+                                )
+                            }
+                        }
                     }
+                    val nearCrossfade = cfMs > 0L && dur > 0L && (dur - pos) <= cfMs + 1000L
+                    delay(if (nearCrossfade) 250L else 500L)
+                } else {
+                    delay(500L)
                 }
-                delay(250L)
             }
         }
     }

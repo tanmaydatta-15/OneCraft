@@ -15,6 +15,7 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.tanmaydatta.onecraft.MainActivity
 import com.tanmaydatta.onecraft.R
+import com.tanmaydatta.onecraft.playback.OneCraftMediaSessionService
 
 object OneCraftWidgetActions {
     const val EXTRA_DEEP_LINK_TOOL = "com.tanmaydatta.onecraft.extra.DEEP_LINK_TOOL"
@@ -23,9 +24,32 @@ object OneCraftWidgetActions {
     const val TOOL_SCAN = "scan_doc"
     const val TOOL_PDF = "pdf"
     const val TOOL_NOTE = "note"
+
+    const val ACTION_WIDGET_PREV = "com.tanmaydatta.onecraft.widget.ACTION_PREV"
+    const val ACTION_WIDGET_PLAY_PAUSE = "com.tanmaydatta.onecraft.widget.ACTION_PLAY_PAUSE"
+    const val ACTION_WIDGET_NEXT = "com.tanmaydatta.onecraft.widget.ACTION_NEXT"
 }
 
 class OneCraftNowPlayingWidgetProvider : AppWidgetProvider() {
+
+    override fun onReceive(context: Context, intent: Intent) {
+        super.onReceive(context, intent)
+        when (intent.action) {
+            OneCraftWidgetActions.ACTION_WIDGET_PREV,
+            OneCraftWidgetActions.ACTION_WIDGET_PLAY_PAUSE,
+            OneCraftWidgetActions.ACTION_WIDGET_NEXT -> {
+                val handled = OneCraftMediaSessionService.dispatchWidgetCommand(intent.action.orEmpty())
+                if (!handled) {
+                    // Launch app cleanly when no active media service exists yet
+                    val launch = Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(OneCraftWidgetActions.EXTRA_DEEP_LINK_TOOL, OneCraftWidgetActions.TOOL_NOW_PLAYING)
+                    }
+                    runCatching { context.startActivity(launch) }
+                }
+            }
+        }
+    }
 
     override fun onUpdate(
         context: Context,
@@ -34,7 +58,7 @@ class OneCraftNowPlayingWidgetProvider : AppWidgetProvider() {
     ) {
         val prefs = context.getSharedPreferences("onecraft_widget_state", Context.MODE_PRIVATE)
         val title = prefs.getString("title", "OneCraft").orEmpty().ifBlank { "OneCraft" }
-        val subtitle = prefs.getString("subtitle", "Tap to open offline audio & media").orEmpty()
+        val subtitle = prefs.getString("subtitle", "Tap to resume playback").orEmpty()
         val isPlaying = prefs.getBoolean("is_playing", false)
         appWidgetIds.forEach { widgetId ->
             updateWidget(context, appWidgetManager, widgetId, title, subtitle, isPlaying)
@@ -65,6 +89,22 @@ class OneCraftNowPlayingWidgetProvider : AppWidgetProvider() {
             }
         }
 
+        private fun buildBroadcastPendingIntent(
+            context: Context,
+            requestCode: Int,
+            action: String
+        ): PendingIntent {
+            val intent = Intent(context, OneCraftNowPlayingWidgetProvider::class.java).apply {
+                this.action = action
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
+
         private fun updateWidget(
             context: Context,
             manager: AppWidgetManager,
@@ -82,14 +122,27 @@ class OneCraftNowPlayingWidgetProvider : AppWidgetProvider() {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(OneCraftWidgetActions.EXTRA_DEEP_LINK_TOOL, OneCraftWidgetActions.TOOL_NOW_PLAYING)
             }
-            val pending = PendingIntent.getActivity(
+            val openAppPending = PendingIntent.getActivity(
                 context,
                 1001,
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            views.setOnClickPendingIntent(R.id.widget_now_playing_root, pending)
-            views.setOnClickPendingIntent(R.id.widget_play_btn, pending)
+            views.setOnClickPendingIntent(R.id.widget_now_playing_root, openAppPending)
+            views.setOnClickPendingIntent(R.id.widget_logo, openAppPending)
+            views.setOnClickPendingIntent(R.id.widget_text_container, openAppPending)
+            views.setOnClickPendingIntent(
+                R.id.widget_prev_btn,
+                buildBroadcastPendingIntent(context, 1002, OneCraftWidgetActions.ACTION_WIDGET_PREV)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_play_btn,
+                buildBroadcastPendingIntent(context, 1003, OneCraftWidgetActions.ACTION_WIDGET_PLAY_PAUSE)
+            )
+            views.setOnClickPendingIntent(
+                R.id.widget_next_btn,
+                buildBroadcastPendingIntent(context, 1004, OneCraftWidgetActions.ACTION_WIDGET_NEXT)
+            )
             manager.updateAppWidget(widgetId, views)
         }
     }

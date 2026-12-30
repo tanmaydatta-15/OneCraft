@@ -241,8 +241,34 @@ fun OneCraftApp(
     var showAlbumsLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var activeLocalPlaylistId by rememberSaveable { mutableStateOf<String?>(null) }
     var playlistCoverVersion by remember { mutableStateOf(0) }
+    var showBackupRestoreSheet by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showMaintenanceSheet by remember { mutableStateOf(false) }
+    var activeSmartPlaylist by remember { mutableStateOf<com.tanmaydatta.onecraft.ui.music.SmartPlaylistItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var startupCrashLog by remember { mutableStateOf<String?>(null) }
+
+    val sleepTimerState by com.tanmaydatta.onecraft.playback.SleepTimer.state.collectAsStateWithLifecycle()
+    LaunchedEffect(sleepTimerState) {
+        when (val st = sleepTimerState) {
+            com.tanmaydatta.onecraft.playback.SleepTimer.State.Off -> {
+                viewModel.playbackController.setPauseAtEndOfTrack(false)
+            }
+            com.tanmaydatta.onecraft.playback.SleepTimer.State.EndOfTrack -> {
+                viewModel.playbackController.setPauseAtEndOfTrack(true)
+            }
+            is com.tanmaydatta.onecraft.playback.SleepTimer.State.At -> {
+                viewModel.playbackController.setPauseAtEndOfTrack(false)
+                val waitMs = (st.endsAtMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                kotlinx.coroutines.delay(waitMs)
+                if (com.tanmaydatta.onecraft.playback.SleepTimer.state.value == st) {
+                    viewModel.playbackController.pause()
+                    com.tanmaydatta.onecraft.playback.SleepTimer.cancel()
+                    viewModel.showStatus("Sleep timer ended — playback paused")
+                }
+            }
+        }
+    }
 
     BackHandler(enabled = showDockFolderSheet) {
         showDockFolderSheet = false
@@ -643,6 +669,7 @@ fun OneCraftApp(
                                             onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
+                                            onOpenSleepTimer = { showSleepTimerDialog = true },
                                         )
                                     }
 
@@ -674,6 +701,13 @@ fun OneCraftApp(
                                             onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
+                                            onOpenSleepTimer = { showSleepTimerDialog = true },
+                                            onOpenBackupRestore = { showBackupRestoreSheet = true },
+                                            onOpenMaintenance = {
+                                                viewModel.refreshCacheSizes()
+                                                showMaintenanceSheet = true
+                                            },
+                                            onOpenSmartPlaylist = { sp -> activeSmartPlaylist = sp },
                                             onPlayTracks = viewModel::playTrack,
                                             playlistCoverVersion = playlistCoverVersion,
                                         )
@@ -730,6 +764,7 @@ fun OneCraftApp(
                                                 song.resolveTrack(tracks)?.let { viewModel.playbackController.playNextInQueue(it) }
                                             },
                                             onBrowse = { currentTab = OneCraftTab.PDF },
+                                            onDownloadUrl = { url -> viewModel.openDownloadSheet(url) },
                                         )
                                     }
                                 }
@@ -852,6 +887,22 @@ fun OneCraftApp(
                     onShareTrack = viewModel::shareTrack,
                     onBack = { showAlbumsLibraryScreen = false },
                 )
+            }
+
+            // Full-Screen Smart Playlist Detail Overlay
+            AnimatedVisibility(
+                visible = activeSmartPlaylist != null && !uiState.isInPipMode,
+                enter = slideInVertically(initialOffsetY = { it }),
+                exit = slideOutVertically(targetOffsetY = { it })
+            ) {
+                activeSmartPlaylist?.let { sp ->
+                    com.tanmaydatta.onecraft.ui.music.SmartPlaylistDetailScreen(
+                        item = sp,
+                        contentPadding = PaddingValues(bottom = if (hasActiveTrack) 120.dp else 32.dp),
+                        onPlayTrack = viewModel::playTrack,
+                        onBack = { activeSmartPlaylist = null },
+                    )
+                }
             }
 
             // Full-Screen Playlist Detail Overlay (Room playlists open dedicated editor-ready screen)
@@ -1454,6 +1505,42 @@ fun OneCraftApp(
                         viewModel.playExternalUri(uri, title, isVideo)
                     },
                     onDismiss = viewModel::dismissQuickPreview
+                )
+            }
+
+            if (showBackupRestoreSheet) {
+                com.tanmaydatta.onecraft.ui.music.BackupRestoreSheet(
+                    playlists = playlists,
+                    onRestored = {
+                        viewModel.showStatus("Backup restored")
+                    },
+                    onDismiss = { showBackupRestoreSheet = false },
+                )
+            }
+
+            if (showSleepTimerDialog) {
+                com.tanmaydatta.onecraft.ui.player.SleepTimerDialog(
+                    onDismiss = { showSleepTimerDialog = false },
+                )
+            }
+
+            if (showMaintenanceSheet) {
+                com.tanmaydatta.onecraft.ui.music.LibraryMaintenanceSheet(
+                    tracks = tracks,
+                    artworkCacheBytes = uiState.artworkCacheBytes,
+                    lyricsCacheBytes = uiState.lyricsCacheBytes,
+                    tempFilesBytes = uiState.tempFilesBytes,
+                    databaseSizeBytes = remember(uiState.artworkCacheBytes, uiState.tempFilesBytes) {
+                        viewModel.getDatabaseSizeBytes()
+                    },
+                    onDeleteTrack = viewModel::deleteTrack,
+                    onFetchArtworkForTrack = viewModel::fetchAndApplyArtworkForTrack,
+                    onFetchLyricsForTrack = viewModel::fetchAndCacheLyricsForTrack,
+                    onRefreshCaches = viewModel::refreshCacheSizes,
+                    onClearArtworkCache = viewModel::clearArtworkCache,
+                    onClearLyricsCache = viewModel::clearLyricsCache,
+                    onClearTempFiles = viewModel::clearTempStudioFiles,
+                    onDismiss = { showMaintenanceSheet = false },
                 )
             }
 

@@ -41,6 +41,36 @@ class OneCraftMediaSessionService : MediaSessionService() {
         const val CMD_SET_BIT_PERFECT_USB = "com.tanmaydatta.onecraft.playback.SET_BIT_PERFECT_USB"
         const val EXTRA_ENABLED = "enabled"
 
+        @Volatile
+        private var activeServiceRef: java.lang.ref.WeakReference<OneCraftMediaSessionService>? = null
+
+        fun dispatchWidgetCommand(action: String): Boolean {
+            val player = activeServiceRef?.get()?.exoPlayer ?: return false
+            when (action) {
+                com.tanmaydatta.onecraft.widget.OneCraftWidgetActions.ACTION_WIDGET_PLAY_PAUSE -> {
+                    if (player.isPlaying) player.pause() else player.play()
+                }
+                com.tanmaydatta.onecraft.widget.OneCraftWidgetActions.ACTION_WIDGET_NEXT -> {
+                    if (player.hasNextMediaItem()) {
+                        player.seekToNextMediaItem()
+                        if (!player.playWhenReady) player.play()
+                    }
+                }
+                com.tanmaydatta.onecraft.widget.OneCraftWidgetActions.ACTION_WIDGET_PREV -> {
+                    if (player.currentPosition > 3000L) {
+                        player.seekTo(0L)
+                    } else if (player.hasPreviousMediaItem()) {
+                        player.seekToPreviousMediaItem()
+                        if (!player.playWhenReady) player.play()
+                    } else {
+                        player.seekTo(0L)
+                    }
+                }
+                else -> return false
+            }
+            return true
+        }
+
         fun isUsbDacConnected(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
@@ -76,6 +106,7 @@ class OneCraftMediaSessionService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
         exoPlayer = player
+        activeServiceRef = java.lang.ref.WeakReference(this)
 
         val initialSessionId = runCatching { player.audioSessionId }.getOrDefault(C.AUDIO_SESSION_ID_UNSET)
         if (initialSessionId != C.AUDIO_SESSION_ID_UNSET && initialSessionId > 0) {
@@ -238,6 +269,7 @@ class OneCraftMediaSessionService : MediaSessionService() {
             release()
             mediaSession = null
         }
+        activeServiceRef = null
         exoPlayer = null
         super.onDestroy()
     }

@@ -25,7 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -33,6 +35,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +77,10 @@ fun VoxtronaLibraryScreen(
     onOpenDownloader: () -> Unit,
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSleepTimer: () -> Unit = {},
+    onOpenBackupRestore: () -> Unit = {},
+    onOpenMaintenance: () -> Unit = {},
+    onOpenSmartPlaylist: (SmartPlaylistItem) -> Unit = {},
     onPlayTracks: (MediaTrack, List<MediaTrack>) -> Unit,
     playlistCoverVersion: Int = 0,
     modifier: Modifier = Modifier,
@@ -106,6 +113,7 @@ fun VoxtronaLibraryScreen(
             it.durationMs.coerceAtLeast(0L) * plays
         } / 60_000L
     }
+    val smartPlaylists = remember(audioTracks) { buildSmartPlaylists(audioTracks) }
 
     Column(
         modifier = modifier
@@ -350,6 +358,29 @@ fun VoxtronaLibraryScreen(
                 }
             }
 
+            // Smart Playlists dynamic shelf
+            if (smartPlaylists.isNotEmpty()) {
+                item(key = "lib_smart_playlists_header") {
+                    VoxSectionHeader(
+                        title = "Smart Playlists",
+                        subtitle = "Auto-grouped from your listening & library",
+                    )
+                }
+                item(key = "lib_smart_playlists_row") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        items(smartPlaylists, key = { "sp_${it.kind.name}" }) { sp ->
+                            SmartPlaylistTile(
+                                item = sp,
+                                onClick = { onOpenSmartPlaylist(sp) },
+                            )
+                        }
+                    }
+                }
+            }
+
             // Playlists row with direct Create Playlist action
             item(key = "lib_playlists_header") {
                 Row(
@@ -476,9 +507,29 @@ fun VoxtronaLibraryScreen(
                 }
             }
 
-            // Tools section: Downloader & PDF one tap away
+            // Tools section: Downloader, PDF, Backup & Sleep Timer
             item(key = "lib_tools_header") {
-                VoxSectionHeader(title = "Tools")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Tools",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
+                        ),
+                        color = VoxPalette.TextPrimary,
+                    )
+                    SleepTimerPill(
+                        onClick = onOpenSleepTimer,
+                        testTag = "library_sleep_timer_pill",
+                    )
+                }
             }
             item(key = "lib_tools_group") {
                 Surface(
@@ -520,6 +571,30 @@ fun VoxtronaLibraryScreen(
                             subtitle = "${downloadedTracks.size} saved files & active queue",
                             onClick = onOpenDownloads,
                             testTag = "library_tool_downloads",
+                        )
+                        HorizontalDivider(
+                            color = VoxPalette.Divider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 58.dp),
+                        )
+                        LibraryToolRow(
+                            icon = Icons.Rounded.Restore,
+                            title = "Backup & Restore",
+                            subtitle = "JSON backup, M3U playlists & folder sync",
+                            onClick = onOpenBackupRestore,
+                            testTag = "library_tool_backup",
+                        )
+                        HorizontalDivider(
+                            color = VoxPalette.Divider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 58.dp),
+                        )
+                        LibraryToolRow(
+                            icon = Icons.Rounded.CleaningServices,
+                            title = "Cleanup & Maintenance",
+                            subtitle = "Duplicates, missing art, lyrics & storage",
+                            onClick = onOpenMaintenance,
+                            testTag = "library_tool_maintenance",
                         )
                     }
                 }

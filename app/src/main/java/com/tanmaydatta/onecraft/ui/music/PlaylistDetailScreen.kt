@@ -262,6 +262,14 @@ fun RoomPlaylistDetailScreen(
                                     },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text("Export as M3U", color = VoxPalette.TextPrimary) },
+                                    onClick = {
+                                        headerMenuExpanded = false
+                                        haptics.tick()
+                                        com.tanmaydatta.onecraft.data.backup.OneCraftBackupManager.shareM3uPlaylist(context, playlist)
+                                    },
+                                )
+                                DropdownMenuItem(
                                     text = { Text("Delete playlist", color = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         headerMenuExpanded = false

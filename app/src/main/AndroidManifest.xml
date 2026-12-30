@@ -237,6 +237,9 @@
             android:label="@string/widget_now_playing_label">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.tanmaydatta.onecraft.widget.ACTION_PREV" />
+                <action android:name="com.tanmaydatta.onecraft.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="com.tanmaydatta.onecraft.widget.ACTION_NEXT" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

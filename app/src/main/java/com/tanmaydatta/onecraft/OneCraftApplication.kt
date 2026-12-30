@@ -144,7 +144,7 @@ class OneCraftApplication : Application(), ImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(this)
-                    .maxSizePercent(0.25)
+                    .maxSizePercent(0.18)
                     .build()
             }
             .diskCache {
@@ -153,6 +153,8 @@ class OneCraftApplication : Application(), ImageLoaderFactory {
                     .maxSizePercent(0.05)
                     .build()
             }
+            .allowRgb565(true)
+            .respectCacheHeaders(false)
             .crossfade(true)
             .build()
     }

@@ -948,14 +948,17 @@ fun PlayerLayout(
                     val activeRoom = room
                     if (activeRoom != null) {
                         TogetherPill(activeRoom, actions.openTogether)
-                    } else if (episode) {
+                    } else if (episode || sound.speed != 1f || sound.pitch != 1f) {
                         AssistChip(
                             onClick = { showSpeed = true },
                             label = {
                                 Text(
-                                    if (sound.speed == 1f) "Speed: 1×" else "Speed: %.2f×".format(
-                                        sound.speed
-                                    )
+                                    when {
+                                        sound.speed != 1f && sound.pitch != 1f -> "%.2f× • P %.2f×".format(sound.speed, sound.pitch)
+                                        sound.pitch != 1f -> "Pitch: %.2f×".format(sound.pitch)
+                                        sound.speed == 1f -> "Speed: 1×"
+                                        else -> "Speed: %.2f×".format(sound.speed)
+                                    }
                                 )
                             },
                             leadingIcon = {
@@ -966,9 +969,9 @@ fun PlayerLayout(
                                 )
                             },
                             colors = AssistChipDefaults.assistChipColors(
-                                containerColor = if (sound.speed != 1f) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                labelColor = if (sound.speed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                leadingIconContentColor = if (sound.speed != 1f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                containerColor = if (sound.speed != 1f || sound.pitch != 1f) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                labelColor = if (sound.speed != 1f || sound.pitch != 1f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                leadingIconContentColor = if (sound.speed != 1f || sound.pitch != 1f) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                             ),
                         )
                     } else if (normal) {
