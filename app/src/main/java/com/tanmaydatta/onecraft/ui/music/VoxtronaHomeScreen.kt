@@ -133,7 +133,10 @@ fun VoxtronaHomeScreen(
         DiscoverFeedRepository.refreshIfStale()
     }
 
-    val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks } }
+    val audioTracks = remember(tracks) {
+        val base = tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks }
+        dedupeHomeTracks(base)
+    }
     val moodFiltered = remember(audioTracks, selectedMood) {
         if (selectedMood == "All") audioTracks
         else {
@@ -806,3 +809,58 @@ private fun EmptyLibraryHeroCard(
         }
     }
 }
+
+private fun isUnknownArtist(raw: String): Boolean {
+    val norm = raw.trim().lowercase(Locale.US)
+    return norm.isBlank() ||
+        norm == "unknown" ||
+        norm == "unknown artist" ||
+        norm == "<unknown>" ||
+        norm == "local audio" ||
+        norm == "onecraft download"
+}
+
+private fun normHomeKey(raw: String): String =
+    raw.substringBeforeLast('.')
+        .lowercase(Locale.US)
+        .replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), " ")
+        .replace(Regex("""[^a-z0-9]+"""), " ")
+        .trim()
+
+private fun homeMetadataScore(t: MediaTrack): Int {
+    var score = 0
+    if (!isUnknownArtist(t.artist)) score += 10
+    if (!t.artworkUriString.isNullOrBlank()) score += 8
+    if (t.artworkResId != null) score += 4
+    if (t.album.isNotBlank() && !t.album.equals("Unknown Album", ignoreCase = true)) score += 3
+    if (t.playCount > 0) score += 2
+    if (t.isLiked) score += 2
+    return score
+}
+
+private fun dedupeHomeTracks(input: List<MediaTrack>): List<MediaTrack> {
+    if (input.size <= 1) return input
+    val sorted = input.sortedByDescending { homeMetadataScore(it) }
+    val result = mutableListOf<MediaTrack>()
+    val seenUris = HashSet<String>()
+    val seenSizes = HashSet<String>()
+    val seenTitleKeys = HashSet<String>()
+
+    for (track in sorted) {
+        val uriKey = track.uriString.trim().lowercase(Locale.US)
+        if (uriKey.isNotBlank() && uriKey in seenUris) continue
+
+        val sizeKey = if (track.sizeBytes > 10_000L) "${track.mediaType.name}:${track.sizeBytes}" else null
+        if (sizeKey != null && sizeKey in seenSizes) continue
+
+        val titleKey = normHomeKey(track.title)
+        if (titleKey.isNotBlank() && titleKey in seenTitleKeys) continue
+
+        if (uriKey.isNotBlank()) seenUris += uriKey
+        if (sizeKey != null) seenSizes += sizeKey
+        if (titleKey.isNotBlank()) seenTitleKeys += titleKey
+        result += track
+    }
+    return result
+}
+

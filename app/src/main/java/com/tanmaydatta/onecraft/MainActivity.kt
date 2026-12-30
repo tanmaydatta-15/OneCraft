@@ -197,6 +197,11 @@ class MainActivity : FragmentActivity() {
             sharedUri?.let { uri ->
                 echoViewModel.openQuickPreview(uri, "application/pdf")
             }
+        } else if (incoming.action == Intent.ACTION_SEND && incoming.type?.startsWith("text/") == true) {
+            val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+            if (sharedText.isNotBlank()) {
+                echoViewModel.routeSharedDownloaderUrl(sharedText)
+            }
         }
     }
 

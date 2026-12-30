@@ -264,44 +264,73 @@ class NewPipeEngine(
                 val videoOnly = info.videoOnlyStreams.orEmpty().filter { !it.content.isNullOrBlank() }
                 val muxed = info.videoStreams.orEmpty().filter { !it.content.isNullOrBlank() }
 
-                val bestMuxed = muxed
-                    .filter { parseHeight(it) <= maxVideoHeightPx || maxVideoHeightPx <= 0 }
-                    .maxByOrNull { parseHeight(it) }
-                    ?: muxed.maxByOrNull { parseHeight(it) }
+                // Prefer muxed MP4 (itag 22 720p -> itag 18 360p -> highest <= maxHeight) so zero FFmpeg is needed
+                val muxedMp4 = muxed.filter {
+                    val fmt = it.format?.suffix.orEmpty().lowercase()
+                    fmt == "mp4" || it.itag == 22 || it.itag == 18
+                }.ifEmpty { muxed }
+                val bestMuxed = muxedMp4.firstOrNull { it.itag == 22 && (maxVideoHeightPx <= 0 || maxVideoHeightPx >= 720) }
+                    ?: muxedMp4
+                        .filter { parseHeight(it) in 1..(if (maxVideoHeightPx > 0) maxVideoHeightPx else Int.MAX_VALUE) }
+                        .maxByOrNull { parseHeight(it) }
+                    ?: muxedMp4.firstOrNull { it.itag == 18 }
+                    ?: muxedMp4.maxByOrNull { parseHeight(it) }
 
-                val bestAdaptive = selectBestVideoStream(
-                    streams = videoOnly,
-                    maxHeight = maxVideoHeightPx,
-                    preferredCodec = preferredCodec
-                )
+                // For 1080p+ without FFmpeg, pick H.264/HEVC MP4 video-only + M4A/AAC audio-only for native MediaMuxer
+                val mp4CompatibleVideo = videoOnly.filter {
+                    val ext = it.format?.suffix.orEmpty().lowercase()
+                    val codec = it.codec.orEmpty().lowercase()
+                    (ext == "mp4" || codec.contains("avc") || codec.contains("h264") || codec.contains("hev") || codec.contains("hvc"))
+                }
+                val aacCompatibleAudio = audioStreams.filter {
+                    val raw = "${it.codec.orEmpty()} ${it.format?.name.orEmpty()} ${it.format?.suffix.orEmpty()}".lowercase()
+                    raw.contains("mp4a") || raw.contains("aac") || raw.contains("m4a")
+                }.maxByOrNull { it.averageBitrate }
 
-                if (bestAdaptive != null && bestAudio != null) {
+                val wantsHighResMux = maxVideoHeightPx >= 1080 || maxVideoHeightPx <= 0
+                val bestAdaptiveMp4 = if (wantsHighResMux && mp4CompatibleVideo.isNotEmpty() && aacCompatibleAudio != null) {
+                    selectBestVideoStream(
+                        streams = mp4CompatibleVideo,
+                        maxHeight = if (maxVideoHeightPx > 0) maxVideoHeightPx else 1080,
+                        preferredCodec = if (preferredCodec == VideoCodecPreference.VP9 || preferredCodec == VideoCodecPreference.AV1) VideoCodecPreference.H264 else preferredCodec
+                    )
+                } else null
+
+                if (bestAdaptiveMp4 != null && aacCompatibleAudio != null && parseHeight(bestAdaptiveMp4) > (bestMuxed?.let { parseHeight(it) } ?: 0)) {
+                    com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                        "NewPipe",
+                        "Selected adaptive MP4 ${parseHeight(bestAdaptiveMp4)}p + M4A for native MediaMuxer · '$title'"
+                    )
                     NewPipeExtractedStream(
                         title = title,
                         uploader = uploader,
                         serviceName = service.serviceInfo.name,
                         durationSec = info.duration.coerceAtLeast(0L),
-                        videoUrl = bestAdaptive.content,
-                        videoExtension = bestAdaptive.format?.suffix ?: "mp4",
-                        videoCodecBadge = inferVideoCodecBadge(bestAdaptive),
-                        audioUrl = bestAudio.content,
-                        audioExtension = inferAudioExt(bestAudio),
-                        audioCodecBadge = inferAudioCodecBadge(bestAudio),
-                        audioItag = bestAudio.itag.takeIf { it > 0 },
-                        audioBitrateKbps = bestAudio.averageBitrate.coerceAtLeast(0),
+                        videoUrl = bestAdaptiveMp4.content,
+                        videoExtension = "mp4",
+                        videoCodecBadge = inferVideoCodecBadge(bestAdaptiveMp4),
+                        audioUrl = aacCompatibleAudio.content,
+                        audioExtension = "m4a",
+                        audioCodecBadge = "AAC",
+                        audioItag = aacCompatibleAudio.itag.takeIf { it > 0 },
+                        audioBitrateKbps = aacCompatibleAudio.averageBitrate.coerceAtLeast(0),
                         muxedFallbackUrl = bestMuxed?.content,
                         subtitleUrl = subtitleUrl,
                         thumbnailUrl = bestThumbUrl,
                         channelAvatarUrl = bestAvatarUrl
                     )
                 } else if (bestMuxed != null) {
+                    com.tanmaydatta.onecraft.data.diagnostics.PlaybackReportLogger.log(
+                        "NewPipe",
+                        "Selected muxed MP4 ${parseHeight(bestMuxed)}p (itag=${bestMuxed.itag}) · '$title'"
+                    )
                     NewPipeExtractedStream(
                         title = title,
                         uploader = uploader,
                         serviceName = service.serviceInfo.name,
                         durationSec = info.duration.coerceAtLeast(0L),
                         videoUrl = bestMuxed.content,
-                        videoExtension = bestMuxed.format?.suffix ?: "mp4",
+                        videoExtension = "mp4",
                         videoCodecBadge = inferVideoCodecBadge(bestMuxed),
                         audioUrl = null,
                         audioExtension = null,
@@ -312,7 +341,7 @@ class NewPipeEngine(
                         channelAvatarUrl = bestAvatarUrl
                     )
                 } else {
-                    error("No playable video stream extracted by NewPipeExtractor")
+                    error("No playable MP4 video stream available (will not fall back to audio-only).")
                 }
             }
             extractedRes

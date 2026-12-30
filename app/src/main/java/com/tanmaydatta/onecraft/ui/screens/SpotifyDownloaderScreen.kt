@@ -14,7 +14,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -46,16 +48,20 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,6 +74,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -106,12 +113,17 @@ import com.tanmaydatta.onecraft.downloader.SpotifyTrackResolver
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private val SpotifyGreen = Color(0xFF1DB954)
-private val SpotifySoftGreen = Color(0xFFE5F7EC)
-private val WarningBgLight = Color(0xFFFFF4E5)
-private val WarningFgLight = Color(0xFF8A4B08)
+private val SpotifyGreen = Color(0xFFFA243C)
+private val SpotifySoftGreen = Color(0x28FA243C)
+private val WarningBgLight = Color(0xFF281D0C)
+private val WarningFgLight = Color(0xFFFFC15E)
+private val DlScreenBg = Color(0xFF000000)
+private val DlScreenCard = Color(0xFF1C1C1E)
+private val DlScreenCardHigh = Color(0xFF2C2C2E)
+private val DlScreenDivider = Color.White.copy(alpha = 0.08f)
+private val DlScreenMuted = Color(0xFF9A9AA0)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SpotifyDownloaderScreen(
     downloads: List<DownloadTaskUi>,
@@ -119,6 +131,9 @@ fun SpotifyDownloaderScreen(
     onEnqueueSpotifyTrack: (SpotifyDownloadItem, String) -> Unit,
     onOpenDownloadsQueue: () -> Unit,
     onShowMessage: (String) -> Unit,
+    initialSharedUrl: String? = null,
+    onSharedUrlConsumed: () -> Unit = {},
+    onConfigureDownload: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -127,6 +142,7 @@ fun SpotifyDownloaderScreen(
     val cs = MaterialTheme.colorScheme
 
     var queryText by rememberSaveable { mutableStateOf("") }
+    var quickDownloadEnabled by rememberSaveable { mutableStateOf(true) }
     var isResolving by remember { mutableStateOf(false) }
     var resolution by remember { mutableStateOf<SpotifyResolutionResult?>(null) }
     var errorBanner by remember { mutableStateOf<String?>(null) }
@@ -234,6 +250,15 @@ fun SpotifyDownloaderScreen(
         activeResolveJob = job
     }
 
+    LaunchedEffect(initialSharedUrl) {
+        val incoming = initialSharedUrl?.trim()
+        if (!incoming.isNullOrBlank()) {
+            queryText = incoming
+            onSharedUrlConsumed()
+            runResolve(incoming)
+        }
+    }
+
     fun startItemDownload(item: SpotifyDownloadItem) {
         if (resolvingDownloadIds[item.id] == true) return
         resolvingDownloadIds[item.id] = true
@@ -285,7 +310,7 @@ fun SpotifyDownloaderScreen(
         onRefresh = ::triggerRefresh,
         modifier = modifier
             .fillMaxSize()
-            .background(cs.background)
+            .background(DlScreenBg)
             .testTag("spotify_downloader_screen"),
     ) {
     LazyColumn(
@@ -315,7 +340,7 @@ fun SpotifyDownloaderScreen(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "Refresh downloader",
-                        tint = cs.onBackground,
+                        tint = Color.White,
                     )
                 }
                 Column(
@@ -328,26 +353,26 @@ fun SpotifyDownloaderScreen(
                         text = "Downloader",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold,
-                        color = cs.onBackground,
+                        color = Color.White,
                         textAlign = TextAlign.Center,
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Search songs or paste a Spotify, YouTube, or direct link",
+                        text = "Search songs or paste a Spotify, YouTube, or Instagram link",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = cs.onSurfaceVariant,
+                        color = DlScreenMuted,
                         textAlign = TextAlign.Center,
                     )
                 }
             }
         }
 
-        // Thick #1DB954 Input Bar with Paste/Clear chip + Download/Search button
+        // OLED dark glass Input Bar with Paste/Clear chip + Download/Search button
         item(key = "input_bar") {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = cs.surface,
-                border = BorderStroke(2.dp, SpotifyGreen),
+                shape = RoundedCornerShape(14.dp),
+                color = DlScreenCard,
+                border = BorderStroke(1.2.dp, SpotifyGreen.copy(alpha = 0.75f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(58.dp)
@@ -386,7 +411,7 @@ fun SpotifyDownloaderScreen(
                             },
                             singleLine = true,
                             maxLines = 1,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
                             cursorBrush = SolidColor(SpotifyGreen),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { runResolve() }),
@@ -402,8 +427,8 @@ fun SpotifyDownloaderScreen(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(8.dp))
-                            .border(1.dp, cs.outlineVariant, RoundedCornerShape(8.dp))
-                            .background(cs.surfaceContainerLow)
+                            .border(0.8.dp, DlScreenDivider, RoundedCornerShape(8.dp))
+                            .background(DlScreenCardHigh)
                             .clickable {
                                 if (queryText.isNotEmpty()) {
                                     activeResolveJob?.cancel()
@@ -433,14 +458,14 @@ fun SpotifyDownloaderScreen(
                             Icon(
                                 imageVector = if (queryText.isNotEmpty()) Icons.Rounded.Close else Icons.Rounded.ContentPaste,
                                 contentDescription = if (queryText.isNotEmpty()) "Clear input" else "Paste link",
-                                tint = cs.onSurface,
+                                tint = Color.White,
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
                                 text = if (queryText.isNotEmpty()) "Clear" else "Paste",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = cs.onSurface,
+                                color = Color.White,
                             )
                         }
                     }
@@ -471,6 +496,76 @@ fun SpotifyDownloaderScreen(
                                 modifier = Modifier.size(24.dp),
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Quick Download (One-Tap) toggle row + Configure button
+        item(key = "quick_mode_row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Surface(
+                    onClick = { quickDownloadEnabled = !quickDownloadEnabled },
+                    shape = CircleShape,
+                    color = if (quickDownloadEnabled) SpotifySoftGreen else DlScreenCard,
+                    border = BorderStroke(
+                        0.7.dp,
+                        if (quickDownloadEnabled) SpotifyGreen.copy(alpha = 0.65f) else DlScreenDivider,
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("quick_download_toggle"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (quickDownloadEnabled) Icons.Rounded.Check else Icons.Rounded.Download,
+                            contentDescription = null,
+                            tint = if (quickDownloadEnabled) SpotifyGreen else DlScreenMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (quickDownloadEnabled) "Quick Download: On" else "Quick Download: Off",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (quickDownloadEnabled) Color.White else DlScreenMuted,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Surface(
+                    onClick = { onConfigureDownload(queryText.trim()) },
+                    shape = CircleShape,
+                    color = DlScreenCard,
+                    border = BorderStroke(0.7.dp, DlScreenDivider),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("downloader_configure_chip"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Configure download",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Configure",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White,
+                        )
                     }
                 }
             }
@@ -647,8 +742,8 @@ fun SpotifyDownloaderScreen(
                 item(key = "result_header") {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = cs.surfaceContainerLow,
-                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+                        color = DlScreenCard,
+                        border = BorderStroke(0.6.dp, DlScreenDivider),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("spotify_result_header"),
@@ -684,14 +779,14 @@ fun SpotifyDownloaderScreen(
                                     text = currentResolution.headerTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = cs.onSurface,
+                                    color = Color.White,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = currentResolution.headerSubtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = cs.onSurfaceVariant,
+                                    color = DlScreenMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -763,9 +858,14 @@ fun SpotifyDownloaderScreen(
                     onDownloadClick = {
                         if (activeTask?.status == JobStatus.COMPLETED) {
                             onOpenDownloadsQueue()
-                        } else {
+                        } else if (quickDownloadEnabled) {
                             startItemDownload(item)
+                        } else {
+                            onConfigureDownload(item.youtubeUrl ?: item.spotifyUrl ?: item.title)
                         }
+                    },
+                    onConfigureClick = {
+                        onConfigureDownload(item.youtubeUrl ?: item.spotifyUrl ?: item.title)
                     },
                 )
             }
@@ -796,6 +896,7 @@ fun SpotifyDownloaderScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SpotifyTrackResultCard(
     item: SpotifyDownloadItem,
@@ -808,8 +909,10 @@ private fun SpotifyTrackResultCard(
     downloadTask: DownloadTaskUi?,
     warningMessage: String?,
     onDownloadClick: () -> Unit,
+    onConfigureClick: () -> Unit = {},
 ) {
     val cs = MaterialTheme.colorScheme
+    var menuExpanded by remember { mutableStateOf(false) }
     val isFailed = downloadTask?.status == JobStatus.FAILED
     val isDownloading = downloadTask != null &&
         (downloadTask.status == JobStatus.RUNNING || downloadTask.status == JobStatus.QUEUED)
@@ -823,10 +926,14 @@ private fun SpotifyTrackResultCard(
 
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = cs.surfaceContainerLow,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+        color = DlScreenCard,
+        border = BorderStroke(0.6.dp, DlScreenDivider),
         modifier = Modifier
             .fillMaxWidth()
+            .combinedClickable(
+                onClick = { onTogglePreview() },
+                onLongClick = onConfigureClick,
+            )
             .testTag("spotify_track_row_${item.id}"),
     ) {
         Column(
@@ -895,14 +1002,14 @@ private fun SpotifyTrackResultCard(
                         text = item.title,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = cs.onSurface,
+                        color = Color.White,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = item.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
+                        color = DlScreenMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -911,7 +1018,7 @@ private fun SpotifyTrackResultCard(
                         Text(
                             text = "%d:%02d".format(totalSec / 60, totalSec % 60),
                             style = MaterialTheme.typography.labelSmall,
-                            color = cs.onSurfaceVariant.copy(alpha = 0.8f),
+                            color = DlScreenMuted.copy(alpha = 0.85f),
                         )
                     }
                 }
@@ -965,8 +1072,37 @@ private fun SpotifyTrackResultCard(
                             Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                         else -> {
-                            Text("Download Opus", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text("Download", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
+                    }
+                }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreHoriz,
+                            contentDescription = "Track download options",
+                            tint = DlScreenMuted,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false },
+                        containerColor = DlScreenCardHigh,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Configure before download", color = Color.White) },
+                            onClick = {
+                                menuExpanded = false
+                                onConfigureClick()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Quick download", color = Color.White) },
+                            onClick = {
+                                menuExpanded = false
+                                onDownloadClick()
+                            },
+                        )
                     }
                 }
             }
@@ -1089,13 +1225,13 @@ private fun HowToStepRow(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = cs.onBackground,
+                color = Color.White,
             )
         }
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
-            color = cs.onSurfaceVariant,
+            color = DlScreenMuted,
             lineHeight = 22.sp,
         )
     }

@@ -166,21 +166,17 @@ fun SongMenuSheet(
         val close: () -> Unit = { card?.close() ?: onDismiss() }
         // The page shows the song larger itself. The Poster layout centres it: the cover large,
         // the title under it, who it's by in spaced capitals.
-        if (!menuAsPage && posterLayout()) Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val frame = AppShapes.medium
-            Artwork(song.thumbnailUrl.artworkAt(ROW_ART_PX * 3), Modifier.size(132.dp)
-                .shadow(18.dp, frame, ambientColor = Color.Black.copy(alpha = 0.3f), spotColor = Color.Black.copy(alpha = 0.3f)), shape = frame)
-            Text(song.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp))
-            Text(song.artist, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-        }
-        else if (!menuAsPage) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(song.thumbnailUrl.artworkAt(ROW_ART_PX), Modifier.size(56.dp))
+        if (!menuAsPage) Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Artwork(song.thumbnailUrl.artworkAt(ROW_ART_PX), Modifier.size(52.dp), AppShapes.small)
             Spacer(Modifier.size(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(song.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(song.artist, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.68f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         // The four things done most often, one tap each.
@@ -430,21 +426,24 @@ private fun SongMenuPage(
                     .background(base)
                     .nestedScroll(pullDown),
             ) {
-                // The cover behind, where the phone can blur it; a plain page where it can't.
-                if (canBlur && !song.thumbnailUrl.isNullOrBlank()) {
+                // Translucent frosted artwork bleed behind the track sheet
+                if (!song.thumbnailUrl.isNullOrBlank()) {
                     Artwork(
-                        song.thumbnailUrl.artworkAt(ROW_ART_PX), Modifier.fillMaxSize().blur(72.dp),
+                        song.thumbnailUrl.artworkAt(ROW_ART_PX),
+                        Modifier.fillMaxSize().then(if (canBlur) Modifier.blur(64.dp) else Modifier),
                         shape = RectangleShape,
                     )
                     Box(
                         Modifier.fillMaxSize().background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
-                                0f to base.copy(alpha = if (dark) 0.62f else 0.66f),
-                                0.45f to base.copy(alpha = if (dark) 0.84f else 0.86f),
-                                1f to base.copy(alpha = 0.96f),
+                                0f to Color(0xFF121214).copy(alpha = if (canBlur) 0.56f else 0.84f),
+                                0.5f to Color(0xFF0E0E10).copy(alpha = if (canBlur) 0.72f else 0.90f),
+                                1f to Color(0xFF0A0A0C).copy(alpha = if (canBlur) 0.88f else 0.96f),
                             ),
                         ),
                     )
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color(0xD8121214)))
                 }
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
                     // The bar and the song under it pull the page down.
@@ -507,9 +506,9 @@ private fun QuickAction(
     progress: Float? = null,
     onClick: () -> Unit,
 ) {
-    val accent = tint.on
-    val track = tint.ink.copy(alpha = 0.12f)
-    val container = if (active) accent.copy(alpha = if (tint.dark) 0.2f else 0.16f).compositeOver(tint.raised) else tint.raised
+    val accent = Color(0xFFFA243C)
+    val track = Color.White.copy(alpha = 0.16f)
+    val container = if (active) accent.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.12f)
     val shown by androidx.compose.animation.core.animateFloatAsState((progress ?: 0f).coerceIn(0f, 1f), androidx.compose.animation.core.tween(300), label = "downloadRing")
     val waiting = progress != null && progress < 0f
     val spin = if (waiting) {
@@ -517,15 +516,18 @@ private fun QuickAction(
             .animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1_200, easing = androidx.compose.animation.core.LinearEasing)), label = "downloadWaitSpin")
     } else null
     Column(
-        Modifier.width(80.dp).clip(AppShapes.medium)
+        Modifier
+            .width(82.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(container)
             .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp),
+            .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            Modifier.size(QUICK_ACTION_SIZE).clip(CircleShape).background(container)
+            Modifier.size(34.dp).clip(CircleShape)
                 .then(if (progress == null) Modifier else Modifier.drawWithCache {
-                    val stroke = 3.dp.toPx()
+                    val stroke = 2.5.dp.toPx()
                     val inset = stroke / 2
                     val arcSize = androidx.compose.ui.geometry.Size(size.width - stroke, size.height - stroke)
                     val topLeft = androidx.compose.ui.geometry.Offset(inset, inset)
@@ -533,7 +535,6 @@ private fun QuickAction(
                     onDrawWithContent {
                         drawContent()
                         drawArc(track, 0f, 360f, false, topLeft, arcSize, style = style)
-                        // Read here, while drawing: the ring turning redraws the button, never composes it.
                         val s = spin?.value
                         if (s != null) drawArc(accent, -90f + s * 360f, 80f, false, topLeft, arcSize, style = style)
                         else if (shown > 0f) drawArc(accent, -90f, shown * 360f, false, topLeft, arcSize, style = style)
@@ -541,11 +542,16 @@ private fun QuickAction(
                 }),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, null, Modifier.size(24.dp), tint = if (active) accent else tint.ink)
+            Icon(icon, null, Modifier.size(22.dp), tint = if (active) accent else Color.White)
         }
         Text(
-            com.tanmaydatta.onecraft.ui.theme.tr(label), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium,
-            color = if (active) tint.ink else tint.inkSoft, modifier = Modifier.padding(top = 8.dp), maxLines = 1,
+            com.tanmaydatta.onecraft.ui.theme.tr(label),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (active) accent else Color.White.copy(alpha = 0.88f),
+            modifier = Modifier.padding(top = 4.dp),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -553,13 +559,15 @@ private fun QuickAction(
 private val QUICK_ACTION_SIZE = 56.dp
 
 /**
- * Between a menu's groups: a rule across, or in the Poster layout, whose rows each carry their
- * own hairline, a little space, so no second line sits against a row's.
+ * Between a menu's groups: a subtle translucent hairline rule.
  */
 @Composable
 fun MenuGroupBreak() {
-    if (posterLayout()) androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-    else HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+    HorizontalDivider(
+        Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+        thickness = 0.5.dp,
+        color = Color.White.copy(alpha = 0.08f),
+    )
 }
 
 /** How far into a song it has to be before Share offers a link from that moment. */
@@ -567,25 +575,29 @@ internal const val SHARE_FROM_MIN_MS = 10_000L
 
 @Composable
 fun MenuRow(icon: ImageVector, label: String, summary: String? = null, onClick: () -> Unit) {
-    // The Poster layout's rows are a little roomier, their icons quieter, with a hairline under
-    // each from the text to the edge, as the songs on its pages are.
-    val poster = posterLayout()
-    val hairline = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val hairline = Color.White.copy(alpha = 0.08f)
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick)
-            .then(if (poster) Modifier.drawBehind {
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .drawBehind {
                 val y = size.height - 0.5.dp.toPx()
-                drawLine(hairline, androidx.compose.ui.geometry.Offset(70.dp.toPx(), y), androidx.compose.ui.geometry.Offset(size.width - 24.dp.toPx(), y), 1.dp.toPx())
-            } else Modifier)
-            .padding(horizontal = 24.dp, vertical = if (summary == null) (if (poster) 17.dp else 15.dp) else 10.dp),
+                drawLine(hairline, androidx.compose.ui.geometry.Offset(64.dp.toPx(), y), androidx.compose.ui.geometry.Offset(size.width - 20.dp.toPx(), y), 0.5.dp.toPx())
+            }
+            .padding(horizontal = 20.dp, vertical = if (summary == null) 14.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(22.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Icon(icon, null, Modifier.size(24.dp), tint = if (poster) MaterialTheme.colorScheme.onSurfaceVariant else androidx.compose.material3.LocalContentColor.current)
+        Icon(icon, null, Modifier.size(22.dp), tint = Color.White.copy(alpha = 0.9f))
         Column {
-            Text(com.tanmaydatta.onecraft.ui.theme.tr(label), style = if (poster) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge)
-            if (summary != null) Text(summary, style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(com.tanmaydatta.onecraft.ui.theme.tr(label), style = MaterialTheme.typography.bodyLarge, color = Color.White)
+            if (summary != null) Text(
+                summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.62f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

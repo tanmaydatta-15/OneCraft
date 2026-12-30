@@ -199,7 +199,62 @@ fun SettingsScreen(
     // Which folded subsections have been opened with "See more".
     var unfolded by rememberSaveable { mutableStateOf(emptySet<String>()) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val liveContext = LocalContext.current
+    val regionLabel = remember(liveContext) {
+        com.tanmaydatta.onecraft.data.sources.RegionResolver.labelFor(
+            com.tanmaydatta.onecraft.data.sources.RegionResolver.resolve(liveContext)
+        )
+    }
+    val cacheBytes = remember(liveContext) {
+        val ac = AudioCache.usedBytes(liveContext)
+        if (ac > 0L) ac else runCatching {
+            liveContext.cacheDir?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        }.getOrDefault(0L)
+    }
+    val cacheLabel = remember(cacheBytes) {
+        Formatter.formatShortFileSize(liveContext, cacheBytes)
+    }
+    val perfLabel = remember(motion) {
+        when {
+            motion.reduceAnimation -> "Lite"
+            else -> "Adaptive"
+        }
+    }
+
+    MaterialTheme(
+        colorScheme = androidx.compose.material3.darkColorScheme(
+            primary = Color(0xFFFA243C),
+            onPrimary = Color.White,
+            primaryContainer = Color(0x33FA243C),
+            onPrimaryContainer = Color(0xFFFFD9DE),
+            secondaryContainer = Color(0xFF2C2C2E),
+            onSecondaryContainer = Color.White,
+            background = Color(0xFF000000),
+            onBackground = Color.White,
+            surface = Color(0xFF0E0E10),
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF1C1C1E),
+            onSurfaceVariant = Color(0xFF9A9AA0),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF141416),
+            surfaceContainer = Color(0xFF1C1C1E),
+            surfaceContainerHigh = Color(0xFF2C2C2E),
+            surfaceContainerHighest = Color(0xFF3A3A3C),
+            outline = Color(0xFF3A3A3C),
+            outlineVariant = Color(0xFF2C2C2E),
+        )
+    ) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to Color(0xFF14060A),
+                    0.28f to Color(0xFF050507),
+                    1f to Color(0xFF000000),
+                )
+            )
+    ) {
     androidx.compose.animation.AnimatedContent(
         open,
         modifier = Modifier.fillMaxSize(),
@@ -287,17 +342,20 @@ fun SettingsScreen(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        placeholder = { Text(com.tanmaydatta.onecraft.ui.theme.tr("Search settings")) },
-                        leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search), null) },
+                        placeholder = { Text(com.tanmaydatta.onecraft.ui.theme.tr("Search settings"), color = Color(0xFF9A9AA0)) },
+                        leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search), null, tint = Color(0xFF9A9AA0)) },
                         trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear") } },
-                        shape = AppShapes.large,
+                        shape = CircleShape,
                         colors = TextFieldDefaults.colors(
                             focusedIndicatorColor = Color.Transparent,
                             unfocusedIndicatorColor = Color.Transparent,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            cursorColor = Color(0xFFFA243C),
+                            focusedContainerColor = Color(0xE61C1C1E),
+                            unfocusedContainerColor = Color(0xE61C1C1E),
                         ),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
                 if (q.isNotEmpty()) {
@@ -328,21 +386,30 @@ fun SettingsScreen(
                             GroupCard {
                                 cats.forEachIndexed { i, c ->
                                     if (i > 0) RowDivider()
+                                    val rightValue = when (c.key) {
+                                        "library" -> regionLabel
+                                        "motion" -> perfLabel
+                                        "data" -> cacheLabel
+                                        "network" -> "Auto"
+                                        "look" -> "OLED"
+                                        else -> null
+                                    }
                                     NavRow(
                                         c.title,
                                         {
                                             when (c.key) {
-                                                "updates" -> onOpenAutoUpdate()
+                                                "network" -> onOpenAutoUpdate()
                                                 "about" -> onOpenAbout()
                                                 else -> openKey = c.key
                                             }
                                         },
                                         summary = c.summary,
                                         icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(c.iconRes),
-                                        dot = c.key == "updates" && updatePending,
-                                        badge = if (c.key == "updates") BuildConfig.VERSION_NAME else null,
-                                        titleMaxLines = 2,
-                                        summaryMaxLines = 2,
+                                        value = rightValue,
+                                        dot = c.key == "network" && updatePending,
+                                        badge = if (c.key == "about") BuildConfig.VERSION_NAME else null,
+                                        titleMaxLines = 1,
+                                        summaryMaxLines = 1,
                                     )
                                 }
                             }
@@ -362,6 +429,7 @@ fun SettingsScreen(
         }
     }
     TopEdgeFrost(modifier = Modifier.align(Alignment.TopCenter))
+    }
     }
 }
 

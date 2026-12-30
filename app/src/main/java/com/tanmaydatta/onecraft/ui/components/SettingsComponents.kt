@@ -77,17 +77,12 @@ fun GroupLabel(text: String, modifier: Modifier = Modifier) {
 /** A rounded card holding rows, with hairline dividers between them. */
 @Composable
 fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    // The Poster layout lists its rows straight on the page, with hairlines between, no card.
-    if (posterLayout()) {
-        Column(modifier.fillMaxWidth().padding(horizontal = 8.dp), content = content)
-        return
-    }
     Column(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(AppShapes.extraLarge)
-            .background(MaterialTheme.colorScheme.surfaceContainer),
+            .clip(RoundedCornerShape(20.dp))
+            .background(androidx.compose.ui.graphics.Color(0xE61C1C1E)),
         content = content,
     )
 }
@@ -95,9 +90,9 @@ fun GroupCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.()
 @Composable
 fun RowDivider() {
     HorizontalDivider(
-        modifier = Modifier.padding(start = 72.dp),
-        thickness = 0.75.dp,
-        color = if (posterLayout()) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f) else MaterialTheme.colorScheme.outlineVariant,
+        modifier = Modifier.padding(start = 60.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f),
     )
 }
 
@@ -138,15 +133,15 @@ fun SettingRow(
         modifier
             .fillMaxWidth()
             .then(if (onClick != null && enabled) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (leading != null) {
                 leading()
-                Box(Modifier.width(26.dp))
+                Box(Modifier.width(16.dp))
             } else if (icon != null) {
-                Icon(icon, null, tint = (if (posterLayout()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface).copy(alpha = alpha), modifier = Modifier.size(26.dp))
-                Box(Modifier.width(26.dp))
+                Icon(icon, null, tint = androidx.compose.ui.graphics.Color(0xFFFA243C).copy(alpha = alpha), modifier = Modifier.size(22.dp))
+                Box(Modifier.width(18.dp))
             }
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

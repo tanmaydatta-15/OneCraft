@@ -121,6 +121,27 @@ private enum class DownloadFormatSelection {
     CUSTOM
 }
 
+private fun isAudioPreferredInput(raw: String): Boolean {
+    val trimmed = raw.trim().lowercase(Locale.US)
+    if (trimmed.isBlank()) return true
+    if (trimmed.contains("music.apple.com") ||
+        trimmed.contains("open.spotify.com") ||
+        trimmed.contains("music.youtube.com") ||
+        trimmed.contains("soundcloud.com") ||
+        trimmed.contains("deezer.com") ||
+        trimmed.contains("tidal.com")
+    ) return true
+    if (trimmed.contains("youtube.com/watch") ||
+        trimmed.contains("youtu.be/") ||
+        trimmed.contains("youtube.com/shorts") ||
+        trimmed.contains("instagram.com/") ||
+        trimmed.contains("instagr.am/") ||
+        trimmed.contains("tiktok.com/")
+    ) return false
+    // Plain text song queries default to Audio
+    return !trimmed.startsWith("http://") && !trimmed.startsWith("https://")
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MediaDownloaderSheet(
@@ -171,13 +192,13 @@ fun MediaDownloaderSheet(
     val av1SoftwareOnly = remember(context) { DeviceCapabilityInspector.isAv1SoftwareOnly(context) }
 
     var urlText by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var downloadType by remember(defaultMode) {
+    var downloadType by remember(initialUrl, defaultMode) {
         mutableStateOf(
-            when (defaultMode) {
-                DownloadModePref.AUDIO -> DownloadConfigureType.AUDIO
-                DownloadModePref.COMMANDS -> DownloadConfigureType.COMMANDS
-                DownloadModePref.VIDEO,
-                DownloadModePref.BATCH -> DownloadConfigureType.VIDEO
+            when {
+                defaultMode == DownloadModePref.COMMANDS -> DownloadConfigureType.COMMANDS
+                isAudioPreferredInput(initialUrl) -> DownloadConfigureType.AUDIO
+                defaultMode == DownloadModePref.AUDIO -> DownloadConfigureType.AUDIO
+                else -> DownloadConfigureType.VIDEO
             }
         )
     }
@@ -275,6 +296,31 @@ fun MediaDownloaderSheet(
     }
 
     OpenTuneModalSheet(onDismiss = onDismiss) {
+        MaterialTheme(
+            colorScheme = androidx.compose.material3.darkColorScheme(
+                primary = androidx.compose.ui.graphics.Color(0xFFFA243C),
+                onPrimary = androidx.compose.ui.graphics.Color.White,
+                primaryContainer = androidx.compose.ui.graphics.Color(0x33FA243C),
+                onPrimaryContainer = androidx.compose.ui.graphics.Color(0xFFFFD9DE),
+                secondary = androidx.compose.ui.graphics.Color(0xFFFA243C),
+                onSecondary = androidx.compose.ui.graphics.Color.White,
+                secondaryContainer = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+                onSecondaryContainer = androidx.compose.ui.graphics.Color.White,
+                background = androidx.compose.ui.graphics.Color(0xFF000000),
+                onBackground = androidx.compose.ui.graphics.Color.White,
+                surface = androidx.compose.ui.graphics.Color(0xFF141416),
+                onSurface = androidx.compose.ui.graphics.Color.White,
+                surfaceVariant = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
+                onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF9A9AA0),
+                surfaceContainerLowest = androidx.compose.ui.graphics.Color(0xFF000000),
+                surfaceContainerLow = androidx.compose.ui.graphics.Color(0xFF141416),
+                surfaceContainer = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
+                surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+                surfaceContainerHighest = androidx.compose.ui.graphics.Color(0xFF3A3A3C),
+                outline = androidx.compose.ui.graphics.Color(0xFF3A3A3C),
+                outlineVariant = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+            )
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -821,6 +867,7 @@ fun MediaDownloaderSheet(
                     Text("Download")
                 }
             }
+        }
         }
     }
 

@@ -221,6 +221,7 @@ fun OneCraftApp(
     val noteSections by viewModel.noteSections.collectAsStateWithLifecycle()
     val notePages by viewModel.notePages.collectAsStateWithLifecycle()
     val noteStickies by viewModel.noteStickies.collectAsStateWithLifecycle()
+    val sharedDownloaderUrl by viewModel.sharedDownloaderUrl.collectAsStateWithLifecycle()
 
     val activeDownloadsCount = remember(downloads) {
         downloads.count { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED }
@@ -228,6 +229,11 @@ fun OneCraftApp(
 
     OpenTuneBackendBridge.Bind(viewModel)
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
+    LaunchedEffect(sharedDownloaderUrl) {
+        if (!sharedDownloaderUrl.isNullOrBlank()) {
+            currentTab = OneCraftTab.DOWNLOADER
+        }
+    }
     var showDockFolderSheet by remember { mutableStateOf(false) }
     var showLocalLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var showLikedLibraryScreen by rememberSaveable { mutableStateOf(false) }
@@ -439,7 +445,7 @@ fun OneCraftApp(
                                 hostState = snackbarHostState,
                                 modifier = Modifier
                                     .navigationBarsPadding()
-                                    .padding(bottom = if (hasActiveTrack) 168.dp else 96.dp)
+                                    .padding(bottom = if (hasActiveTrack) 196.dp else 112.dp)
                             )
                         }
                     ) { innerPadding ->
@@ -676,6 +682,9 @@ fun OneCraftApp(
                                         onEnqueueSpotifyTrack = viewModel::startSpotifyDownload,
                                         onOpenDownloadsQueue = { viewModel.openDownloadsManager(true) },
                                         onShowMessage = viewModel::showStatus,
+                                        initialSharedUrl = sharedDownloaderUrl,
+                                        onSharedUrlConsumed = viewModel::consumeSharedDownloaderUrl,
+                                        onConfigureDownload = { url -> viewModel.openDownloadSheet(url) },
                                         modifier = contentModifier,
                                     )
 

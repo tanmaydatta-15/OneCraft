@@ -204,10 +204,39 @@ fun SearchScreen(
 
     // The Poster layout: a heavy title over the bar, and the bar in clear glass.
     val poster = com.tanmaydatta.onecraft.ui.components.posterLayout()
-    Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+    MaterialTheme(
+        colorScheme = androidx.compose.material3.darkColorScheme(
+            primary = Color(0xFFFA243C),
+            onPrimary = Color.White,
+            primaryContainer = Color(0x33FA243C),
+            onPrimaryContainer = Color(0xFFFFD9DE),
+            secondaryContainer = Color(0xFF2C2C2E),
+            onSecondaryContainer = Color.White,
+            background = Color(0xFF000000),
+            onBackground = Color.White,
+            surface = Color(0xFF141416),
+            onSurface = Color.White,
+            surfaceVariant = Color(0xFF1C1C1E),
+            onSurfaceVariant = Color(0xFF9A9AA0),
+            surfaceContainerLowest = Color(0xFF000000),
+            surfaceContainerLow = Color(0xFF141416),
+            surfaceContainer = Color(0xFF1C1C1E),
+            surfaceContainerHigh = Color(0xFF1C1C1E),
+            surfaceContainerHighest = Color(0xFF2C2C2E),
+            outline = Color(0xFF3A3A3C),
+            outlineVariant = Color(0xFF2C2C2E),
+        )
+    ) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF000000))
+            .windowInsetsPadding(WindowInsets.statusBars)
+    ) {
         if (poster && !searching) Text(
             "Search",
             style = MaterialTheme.typography.displaySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Black, letterSpacing = (-0.5).sp),
+            color = Color.White,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
         )
         TextField(
@@ -219,7 +248,7 @@ fun SearchScreen(
                 .onFocusChanged { focused = it.isFocused },
             singleLine = true,
             shape = CircleShape,
-            placeholder = { Text(source.placeholder) },
+            placeholder = { Text(source.placeholder, color = Color(0xFF9A9AA0)) },
             leadingIcon = {
                 SearchLeadingIcon(explore != null && searching, onBack = leave,
                     onSearch = { field.requestFocus(); keyboard?.show() })
@@ -234,8 +263,11 @@ fun SearchScreen(
             colors = TextFieldDefaults.colors(
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
-                focusedContainerColor = if (poster) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = if (poster) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = Color(0xFFFA243C),
+                focusedContainerColor = Color(0xFF1C1C1E),
+                unfocusedContainerColor = Color(0xFF1C1C1E),
             ),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(query) }),
@@ -290,6 +322,7 @@ fun SearchScreen(
                     more = moreResults, onLoadMore = vm::loadMore)
             }
         }
+    }
     }
 }
 

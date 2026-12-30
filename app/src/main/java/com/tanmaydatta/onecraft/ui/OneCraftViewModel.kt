@@ -840,6 +840,21 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val _sharedDownloaderUrl = MutableStateFlow<String?>(null)
+    val sharedDownloaderUrl: StateFlow<String?> = _sharedDownloaderUrl.asStateFlow()
+
+    fun routeSharedDownloaderUrl(rawText: String) {
+        val urlMatch = Regex("""https?://\S+""", RegexOption.IGNORE_CASE).find(rawText)?.value
+        val candidate = (urlMatch ?: rawText).trim().trimEnd('.', ',', ';', ')', ']')
+        if (candidate.isNotBlank()) {
+            _sharedDownloaderUrl.value = candidate
+        }
+    }
+
+    fun consumeSharedDownloaderUrl() {
+        _sharedDownloaderUrl.value = null
+    }
+
     fun unlockAppLock() {
         _uiState.update { it.copy(isAppLockUnlocked = true) }
     }

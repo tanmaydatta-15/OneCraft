@@ -172,11 +172,7 @@ fun OpenTuneModalSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val cs = MaterialTheme.colorScheme
-    val containerColor = if (useGlassSurface) {
-        if (cs.isLightScheme()) cs.surfaceContainerLowest else cs.surfaceContainerLow
-    } else {
-        cs.surfaceContainerLow
-    }
+    val containerColor = if (useGlassSurface) Color(0xF0141416) else Color(0xFF141416)
 
     BackHandler(onBack = onDismiss)
 
@@ -184,7 +180,8 @@ fun OpenTuneModalSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = containerColor,
-        contentColor = cs.onSurface,
+        contentColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = { OpenTuneDragHandle() },
         modifier = modifier

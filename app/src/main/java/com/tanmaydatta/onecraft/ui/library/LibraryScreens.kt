@@ -185,12 +185,30 @@ fun LocalMusicScreen(contentPadding: PaddingValues, actions: SongActions, onBack
     val selectionRows = remember(shown) { shown.map { it.videoId to it } }
     val coverUrl = heroSong?.thumbnailUrl?.takeIf { it.isNotBlank() }
 
-    com.tanmaydatta.onecraft.ui.browse.ListPageTint(coverUrl = coverUrl, seed = DEVICE_SEED) {
+    MaterialTheme(
+        colorScheme = androidx.compose.material3.darkColorScheme(
+            primary = androidx.compose.ui.graphics.Color(0xFFFA243C),
+            onPrimary = androidx.compose.ui.graphics.Color.White,
+            background = androidx.compose.ui.graphics.Color(0xFF000000),
+            onBackground = androidx.compose.ui.graphics.Color.White,
+            surface = androidx.compose.ui.graphics.Color(0xFF141416),
+            onSurface = androidx.compose.ui.graphics.Color.White,
+            surfaceVariant = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
+            onSurfaceVariant = androidx.compose.ui.graphics.Color(0xFF9A9AA0),
+            surfaceContainerLowest = androidx.compose.ui.graphics.Color(0xFF000000),
+            surfaceContainerLow = androidx.compose.ui.graphics.Color(0xFF141416),
+            surfaceContainer = androidx.compose.ui.graphics.Color(0xFF1C1C1E),
+            surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+            outline = androidx.compose.ui.graphics.Color(0xFF3A3A3C),
+            outlineVariant = androidx.compose.ui.graphics.Color(0xFF2C2C2E),
+        )
+    ) {
+    com.tanmaydatta.onecraft.ui.browse.ListPageTint(coverUrl = null, seed = androidx.compose.ui.graphics.Color(0xFF000000)) {
         // The page's menu is composed inside the tint, so its sheet wears the page's colours.
         if (moreOpen) LocalMusicMoreSheet(all, heroSong, actions) { moreOpen = false }
         androidx.compose.runtime.CompositionLocalProvider(com.tanmaydatta.onecraft.ui.components.LocalSongSelection provides selection) {
             com.tanmaydatta.onecraft.ui.components.PageBackdropScope {
-                com.tanmaydatta.onecraft.ui.components.GlassPage(Modifier.fillMaxSize().dismissPlaylistSearch(search), overlay = {
+                com.tanmaydatta.onecraft.ui.components.GlassPage(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF000000)).dismissPlaylistSearch(search), overlay = {
                     com.tanmaydatta.onecraft.ui.browse.PlaylistSearchHeader(search) {
                         val returning = com.tanmaydatta.onecraft.ui.browse.rememberSearchReturn(search, listState) { i, o -> i > 0 || o > heroHeightPx - barHeightPx }
                         val topSolid = searching || barSolid || returning
@@ -328,6 +346,7 @@ fun LocalMusicScreen(contentPadding: PaddingValues, actions: SongActions, onBack
                 }
             }
         }
+    }
     }
 }
 

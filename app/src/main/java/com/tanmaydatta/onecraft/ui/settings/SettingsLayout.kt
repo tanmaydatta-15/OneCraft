@@ -40,17 +40,8 @@ internal val GROUP_NOTES = mapOf(
 
 internal val SETTINGS_CATEGORIES = listOf(
     SettingsCategory(
-        "audio", "Sound and quality", "Output precision, loudness, effects, Codec Radar and bit-perfect output", AppIcons.GraphicEq,
+        "playback", "Playback", "Autoplay, headphones, video mode & loading ahead", AppIcons.PlayCircle,
         listOf(
-            "Loudness" to listOf("Loudness normalization", "Volume level", "Normalize on the phone speaker"),
-            "Effects" to listOf("Equalizer", "Clarity", "Spatial audio", "System audio effects"),
-            "Output and bit-perfect" to listOf("Bit-perfect output", "Output precision", "Prefer USB DAC", "Codec Radar"),
-        ),
-    ),
-    SettingsCategory(
-        "playback", "Playback", "Automix and crossfade, autoplay, headphones and video mode", AppIcons.PlayCircle,
-        listOf(
-            "Between songs" to listOf("Automix", "Automix performance", "Automix length", "Tempo match", "Always mix", "Crossfade", "Keep albums gapless", "Fade on pause and skip", "Fade length", "Skip silence"),
             "Loading ahead" to listOf("Data saver", "Preload upcoming songs", "Preload whole lossless songs", "Boost preloading on Wi-Fi"),
             "Autoplay and suggestions" to listOf("Autoplay", "Smart shuffle", "Songs, not music videos", "Don't repeat songs in current session"),
             "Headphones and background" to listOf("Resume when headphones connect", "Resume after other apps", "Pause at zero volume", "Background playback", "Stop music on close from recents"),
@@ -58,17 +49,21 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "lyrics", "Lyrics", "Sync, animation, size and sources", AppIcons.Lyrics,
+        "audio", "Sound", "Output precision, loudness, effects & bit-perfect", AppIcons.GraphicEq,
         listOf(
-            "Display" to listOf("Synced lyrics", "Lyrics text size", "Lyrics alignment"),
-            "Effects" to listOf("Lyrics animation", "Glow on the sung line", "Blur unfocused lyrics"),
-            "Lyrics page" to listOf("Lyrics take the screen", "Keep the screen on for lyrics", "Hide the navigation bar on the lyrics page", "Hide the status bar on the lyrics page"),
-            "Outside the app" to listOf("Lyrics on widgets", "Floating lyrics"),
-            "Sources" to listOf("Lyrics sources"),
+            "Loudness" to listOf("Loudness normalization", "Volume level", "Normalize on the phone speaker"),
+            "Effects" to listOf("Equalizer", "Clarity", "Spatial audio", "System audio effects"),
+            "Output and bit-perfect" to listOf("Bit-perfect output", "Output precision", "Prefer USB DAC", "Codec Radar"),
         ),
     ),
     SettingsCategory(
-        "look", "Appearance", "Theme, colour, page layout, glass, language and icon", AppIcons.Palette,
+        "crossfade", "Crossfade & Automix", "Tempo match, smooth transitions & gapless albums", AppIcons.AutoAwesome,
+        listOf(
+            "Between songs" to listOf("Automix", "Automix performance", "Automix length", "Tempo match", "Always mix", "Crossfade", "Keep albums gapless", "Fade on pause and skip", "Fade length", "Skip silence"),
+        ),
+    ),
+    SettingsCategory(
+        "look", "Appearance", "Theme, accent color, glass & language", AppIcons.Palette,
         listOf(
             "Theme" to listOf("Theme", "Material look", "Pure black", "Fonts & readability"),
             "Colour" to listOf("Color from artwork", "Material You", "Accent color", "Palette style", "Mini player takes the cover's colour"),
@@ -81,7 +76,7 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "player", "Player", "Layout, background, cover art, seek bar and what it shows", AppIcons.Album,
+        "player", "Player", "Layout, cover art, seek bar & controls", AppIcons.Album,
         listOf(
             "Layout" to listOf("Player layout", "Player background", "Player buttons", "Player beside the page"),
             "Cover art" to listOf("Full-screen cover art", "Match background to cover", "Cover corners", "Glow under the cover", "Song change", "Album covers"),
@@ -91,7 +86,28 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "motion", "Motion and feel", "Animations, haptics, smoothness and battery", AppIcons.Animation,
+        "lyrics", "Lyrics", "Sync, animation, size & sources", AppIcons.Lyrics,
+        listOf(
+            "Display" to listOf("Synced lyrics", "Lyrics text size", "Lyrics alignment"),
+            "Effects" to listOf("Lyrics animation", "Glow on the sung line", "Blur unfocused lyrics"),
+            "Lyrics page" to listOf("Lyrics take the screen", "Keep the screen on for lyrics", "Hide the navigation bar on the lyrics page", "Hide the status bar on the lyrics page"),
+            "Outside the app" to listOf("Lyrics on widgets", "Floating lyrics"),
+            "Sources" to listOf("Lyrics sources"),
+        ),
+    ),
+    SettingsCategory(
+        "library", "Home & library", "Region, playlists, PDF Studio & history", AppIcons.LibraryMusic,
+        listOf(
+            "Productivity & Workspace" to listOf("PDF Studio", "Browser & Search Engine"),
+            "Home and tabs" to listOf("Speed dial", "Wide-screen layout"),
+            "Library" to listOf("Playlists in Library", "Swipe songs to queue them"),
+            "New releases" to listOf("New-release alerts", "Followed artists"),
+            "Your year" to listOf("Replay", "Wrapped", "Clear listening history"),
+            "What's hidden" to listOf("Hide explicit content", "Hidden songs and artists"),
+        ),
+    ),
+    SettingsCategory(
+        "motion", "Performance", "Motion, haptics, smoothness & battery", AppIcons.Animation,
         listOf(
             "Dock" to listOf("Dock animation", "Dock lens", "Dock slides away"),
             "Pages and player" to listOf("Opening animation", "Page transitions", "Liquid song start"),
@@ -100,17 +116,7 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "library", "Home, PDF and Browser", "Home, Library, PDF Studio, Browser and what's hidden", AppIcons.LibraryMusic,
-        listOf(
-            "Productivity & Workspace" to listOf("PDF Studio", "Browser & Search Engine"),
-            "Home and tabs" to listOf("Speed dial", "Wide-screen layout"),
-            "Library" to listOf("Playlists in Library", "Swipe songs to queue them"),
-            "New releases" to listOf("New-release alerts", "Followed artists"),
-            "What's hidden" to listOf("Hide explicit content", "Hidden songs and artists"),
-        ),
-    ),
-    SettingsCategory(
-        "data", "Downloads, storage and security", "Downloads, local music, storage analytics and App Lock", AppIcons.Storage,
+        "data", "Downloads & storage", "Downloads, local folder, cache & App Lock", AppIcons.Storage,
         listOf(
             "Downloads" to listOf(
                 "Downloads manager", "Downloaded songs", "Download quality", "Download on Wi-Fi only",
@@ -120,36 +126,34 @@ internal val SETTINGS_CATEGORIES = listOf(
             "Music on this phone" to listOf("Local music folder", "Filter non-music audio"),
             "Space used" to listOf("Storage analytics", "Song cache limit", "Clear song cache", "Cache playlists", "Clear playlist cache", "Clear image cache", "Delete downloaded updates"),
             "Security" to listOf("App Lock"),
+        ),
+    ),
+    SettingsCategory(
+        "backup", "Backup", "Export & restore your OneCraft data", AppIcons.History,
+        listOf(
             "Backup" to listOf("Export data", "Import data"),
         ),
     ),
     SettingsCategory(
-        "history", "Listening history", "Replay, Wrapped and clearing what you've played", AppIcons.History,
-        listOf(
-            "Your year" to listOf("Replay", "Wrapped"),
-            "Clear" to listOf("Clear listening history"),
-        ),
-    ),
-    SettingsCategory(
-        "updates", "Updates", "Silent background delta updates & what's new", AppIcons.Update,
+        "network", "Network", "Updates & streaming bandwidth", AppIcons.Update,
         listOf(
             "Updates" to listOf("Automatic updates", "What's new"),
         ),
     ),
     SettingsCategory(
-        "about", "About", "Tanmay Datta, source code, licences & diagnostics", AppIcons.Info,
+        "about", "About", "What's New & playback report", AppIcons.Info,
         listOf(
             "Project" to listOf("About OneCraft", "Show the welcome again", "Export diagnostics"),
         ),
     ),
 )
 
-/** How the main Settings page groups its pages. */
+/** Exact Voxtrona-style Settings order on the main page. */
 internal val SETTINGS_HOME = listOf(
-    "Listening" to listOf("audio", "playback", "lyrics"),
-    "Look and feel" to listOf("look", "player", "motion"),
-    "Library & tools" to listOf("library", "data", "history"),
-    "App" to listOf("updates", "about"),
+    "Listening" to listOf("playback", "audio", "crossfade"),
+    "Look & Player" to listOf("look", "player", "lyrics"),
+    "Library & System" to listOf("library", "motion", "data", "backup", "network"),
+    "Info" to listOf("about"),
 )
 
 /** For a setting no category names: the page its old section belongs on. */
@@ -163,7 +167,7 @@ internal val SECTION_HOME = mapOf(
     "Downloads" to "data",
     "Local music" to "data",
     "Storage" to "data",
-    "Your data" to "data",
+    "Your data" to "backup",
     "Miscellaneous" to "player",
     "Advanced" to "about",
 )

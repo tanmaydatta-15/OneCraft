@@ -479,16 +479,15 @@ fun FloatingCard(
                                     // thin glass. Over the window's it stays near solid: some phones say
                                     // they blur behind a window and then don't, and the page would read through.
                                     .background(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(
-                                            alpha = if (frost == Frost.READY) (if (dark) 0.62f else 0.72f) else if (dark) 0.88f else 0.9f,
+                                        Color(0xFF141416).copy(
+                                            alpha = if (frost == Frost.READY) 0.62f else 0.78f,
                                         ),
                                     )
-                                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (dark) 0.07f else 0.18f), 0.35f to Color.White.copy(alpha = 0f)))
+                                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.35f to Color.White.copy(alpha = 0.02f)))
                             } else {
                                 Modifier
-                                    // Solid, so its shadow never shows through. Plain takes no colour
-                                    // from the page: a neutral near-black, or near-white in light mode.
-                                    .background(if (plain) (if (dark) PLAIN_DARK else PLAIN_LIGHT) else MaterialTheme.colorScheme.surfaceContainerHigh)
+                                    .background(Color(0xCC161618))
+                                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.09f), 0.45f to Color.Transparent))
                             },
                         )
                         // The card's rim, drawn over the film: like the corners, its fade as

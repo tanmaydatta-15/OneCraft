@@ -999,12 +999,13 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 )
             }
 
-            // Video flow: download video, companion audio, and optional subtitle CONCURRENTLY
-            val videoUrl = extracted.videoUrl ?: extracted.muxedFallbackUrl ?: error("No video URL returned")
-            val rawVideo = File(req.workDir, "np_video_${req.taskId}.${extracted.videoExtension ?: "mp4"}")
+            // Video flow (zero-FFmpeg): prefer native MediaMuxer for MP4+M4A, or download muxed MP4 directly.
+            // Never silently fall back to audio-only when Video was requested.
+            val videoUrl = extracted.videoUrl ?: extracted.muxedFallbackUrl ?: error("No playable video stream available")
+            val rawVideo = File(req.workDir, "np_video_${req.taskId}.mp4")
 
             if (extracted.audioUrl != null) {
-                val rawAudio = File(req.workDir, "np_audio_${req.taskId}.${extracted.audioExtension ?: "webm"}")
+                val rawAudio = File(req.workDir, "np_audio_${req.taskId}.${extracted.audioExtension ?: "m4a"}")
                 var videoFrac = 0f
                 var audioFrac = 0f
                 var latestSpeed: String? = null
@@ -1025,7 +1026,7 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                     }
                 }
 
-                val subFile = coroutineScope {
+                coroutineScope {
                     val videoJob = async(Dispatchers.IO) {
                         downloadFileAccelerated(req.taskId, videoUrl, emptyMap(), rawVideo) { tp ->
                             synchronized(progressLock) {
@@ -1044,68 +1045,63 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                             emitCombined()
                         }.getOrThrow()
                     }
-                    val subJob = async(Dispatchers.IO) {
-                        extracted.subtitleUrl?.let { subUrl ->
-                            val sf = File(req.workDir, "np_sub_${req.taskId}.vtt")
-                            if (downloadFileSingleStream(req.taskId, subUrl, emptyMap(), sf) {}.isSuccess) sf else null
-                        }
-                    }
                     videoJob.await()
                     audioJob.await()
-                    subJob.await()
                 }
 
-                val muxContainer = resolveOutputContainer(
-                    requestedContainer = effectiveContainer,
-                    preset = req.preset,
-                    videoCodecBadge = extracted.videoCodecBadge,
-                    audioCodecBadge = extracted.audioCodecBadge,
-                    audioExtension = rawAudio.extension
-                )
                 onProgress(
                     TransferProgress(
                         fraction = 0.84f,
-                        speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
+                        speedLabel = "Muxing MP4",
                         stage = DownloadStage.PROCESSING,
-                        statusMessage = "Merging video and audio…"
+                        statusMessage = "Merging video and audio natively…"
                     )
                 )
                 val thumbFile = if (req.saveThumbnail && !extracted.thumbnailUrl.isNullOrBlank()) {
                     downloadThumbnailTimed(req.workDir, req.taskId, extracted.thumbnailUrl)
                 } else null
-                val muxedOut = File(req.workDir, "np_muxed_${req.taskId}.${muxContainer.ext}")
-                val muxed = runFfmpegWithTimeout(req.taskId, MUX_TIMEOUT_SEC) {
-                    FfmpegKitEngine.muxStreams(
-                        taskId = req.taskId,
-                        videoFile = rawVideo,
-                        audioFile = rawAudio,
-                        outputFile = muxedOut,
-                        container = muxContainer,
-                        subtitleFile = subFile,
-                        thumbnailFile = thumbFile,
-                        title = if (req.embedMetadata) extracted.title else null,
-                        artist = if (req.embedMetadata) extracted.uploader else null,
-                        expectedDurationMs = extracted.durationSec * 1000L,
-                        timeoutSeconds = MUX_TIMEOUT_SEC
-                    ) { frac ->
-                        onProgress(
-                            TransferProgress(
-                                fraction = 0.84f + frac * 0.14f,
-                                speedLabel = "Muxing ${muxContainer.ext.uppercase()}",
-                                stage = DownloadStage.PROCESSING,
-                                statusMessage = "Merging video and audio…"
-                            )
-                        )
-                    }
-                }.getOrThrow()
 
-                val badge = extracted.videoCodecBadge ?: muxContainer.ext.uppercase()
+                val muxedOut = File(req.workDir, "np_muxed_${req.taskId}.mp4")
+                val muxResult = NativeMediaMuxer.muxMp4(rawVideo, rawAudio, muxedOut) { frac ->
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.84f + frac * 0.14f,
+                            speedLabel = "Muxing MP4",
+                            stage = DownloadStage.PROCESSING,
+                            statusMessage = "Merging video and audio natively…"
+                        )
+                    )
+                }
+
+                val finalVideoFile = if (muxResult.isSuccess) {
+                    muxResult.getOrThrow()
+                } else {
+                    val fallbackUrl = extracted.muxedFallbackUrl
+                        ?: return Result.failure(
+                            IllegalStateException("Video muxing failed (${muxResult.exceptionOrNull()?.message}) and no muxed MP4 fallback was available.")
+                        )
+                    val fallbackFile = File(req.workDir, "np_muxed_fb_${req.taskId}.mp4")
+                    onProgress(
+                        TransferProgress(
+                            fraction = 0.86f,
+                            speedLabel = "Downloading MP4",
+                            stage = DownloadStage.DOWNLOADING,
+                            statusMessage = "Downloading combined MP4 stream…"
+                        )
+                    )
+                    downloadFileAccelerated(req.taskId, fallbackUrl, emptyMap(), fallbackFile) { tp ->
+                        onProgress(tp.copy(fraction = 0.86f + tp.fraction * 0.12f, stage = DownloadStage.DOWNLOADING))
+                    }.getOrThrow()
+                    fallbackFile
+                }
+
+                val badge = extracted.videoCodecBadge ?: "MP4"
                 Result.success(
                     HybridDownloadOutput(
-                        file = muxed,
+                        file = finalVideoFile,
                         title = extracted.title,
                         artist = extracted.uploader,
-                        extension = muxContainer.ext,
+                        extension = "mp4",
                         isVideo = true,
                         route = ExtractionRoute.NEWPIPE_FAST,
                         codecBadge = badge,
@@ -1118,7 +1114,6 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                 downloadFileAccelerated(req.taskId, videoUrl, emptyMap(), rawVideo) { tp ->
                     onProgress(tp.copy(fraction = 0.05f + tp.fraction * 0.90f, stage = DownloadStage.DOWNLOADING))
                 }.getOrThrow()
-                val outExt = rawVideo.extension.lowercase().ifBlank { effectiveContainer.ext }
                 onProgress(
                     TransferProgress(
                         fraction = 0.96f,
@@ -1135,10 +1130,10 @@ class HybridExtractionRouter private constructor(private val context: Context) {
                         file = rawVideo,
                         title = extracted.title,
                         artist = extracted.uploader,
-                        extension = outExt,
+                        extension = "mp4",
                         isVideo = true,
                         route = ExtractionRoute.NEWPIPE_FAST,
-                        codecBadge = extracted.videoCodecBadge ?: outExt.uppercase(),
+                        codecBadge = extracted.videoCodecBadge ?: "MP4",
                         thumbnailFile = thumbFile,
                         durationMs = extracted.durationSec * 1000L,
                         channelAvatarUrl = extracted.channelAvatarUrl

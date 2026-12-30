@@ -84,8 +84,11 @@ fun VoxtronaReplayScreen(
             .mapTo(HashSet()) { dayFmt.format(Date(it.lastPlayedAt)) }
             .size
         val topArtists = played
-            .filter { it.artist.isNotBlank() && !it.artist.equals("<unknown>", ignoreCase = true) }
-            .groupBy { it.artist.trim() }
+            .mapNotNull { track ->
+                val cleaned = cleanReplayArtist(track.artist)
+                if (cleaned.isNullOrBlank()) null else cleaned to track
+            }
+            .groupBy({ it.first }, { it.second })
             .entries
             .map { (artist, group) ->
                 val plays = group.sumOf { it.playCount.coerceAtLeast(1) }
@@ -94,6 +97,7 @@ fun VoxtronaReplayScreen(
             }
             .sortedByDescending { it.second }
             .take(5)
+        val allKnownArtists = played.mapNotNull { cleanReplayArtist(it.artist) }.distinct()
         val topSongs = played
             .sortedWith(compareByDescending<MediaTrack> { it.playCount }.thenByDescending { it.lastPlayedAt })
             .take(8)
@@ -101,9 +105,7 @@ fun VoxtronaReplayScreen(
             totalPlays = totalPlays,
             totalMinutes = (totalMs / 60_000L),
             uniqueTracks = played.size,
-            uniqueArtists = topArtists.size.coerceAtLeast(
-                played.mapNotNull { it.artist.trim().takeIf { a -> a.isNotBlank() } }.distinct().size,
-            ),
+            uniqueArtists = allKnownArtists.size.coerceAtLeast(topArtists.size),
             activeDays = activeDays,
             topArtists = topArtists,
             topSongs = topSongs,
@@ -287,7 +289,9 @@ fun VoxtronaReplayScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clickable {
-                                                val artistTracks = tracks.filter { it.artist.equals(artist, ignoreCase = true) }
+                                                val artistTracks = tracks.filter {
+                                                    cleanReplayArtist(it.artist)?.equals(artist, ignoreCase = true) == true
+                                                }
                                                 artistTracks.firstOrNull()?.let { onPlayTrack(it, artistTracks) }
                                             }
                                             .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -452,3 +456,38 @@ private fun ReplayMetricCard(
         }
     }
 }
+
+private val ReplayCodecSuffixRegex = Regex(
+    """\s*[•·|]\s*(?:(?:aac|opus|mp3|m4a|flac|wav|ogg|webm|direct|newpipe|innertube|local|stream|audio|video|hi-res|lossless|hq|hd|\d+\s*kbps)\s*[•·|]?\s*)+$""",
+    RegexOption.IGNORE_CASE
+)
+
+private val ReplayParenCodecRegex = Regex(
+    """\s*\((?:aac|opus|mp3|m4a|flac|wav|ogg|webm|newpipe|direct|local|audio|video)[^)]*\)\s*$""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun cleanReplayArtist(raw: String): String? {
+    var s = raw.trim()
+    if (s.isBlank()) return null
+    repeat(3) {
+        val next = s.replace(ReplayCodecSuffixRegex, "").replace(ReplayParenCodecRegex, "").trim()
+        if (next == s) return@repeat
+        s = next
+    }
+    s = s.substringBefore("·").substringBefore("•").trim()
+    val norm = s.lowercase(Locale.US)
+    if (norm.isBlank() ||
+        norm == "<unknown>" ||
+        norm == "unknown" ||
+        norm == "unknown artist" ||
+        norm == "local audio" ||
+        norm == "onecraft download" ||
+        norm == "onecraft" ||
+        norm == "direct"
+    ) {
+        return null
+    }
+    return s
+}
+

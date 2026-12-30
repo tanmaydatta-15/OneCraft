@@ -141,7 +141,17 @@ fun FormatSelectionSheet(
     var selectedCodec by remember { mutableStateOf(FlowDownloadUiPrefs.defaultCodec(context)) }
     var selectedContainer by remember { mutableStateOf("mp4") }
     var selectedAudioExt by remember { mutableStateOf("m4a") }
-    var compactAudioOnly by remember(rawUrl) { mutableStateOf(false) }
+    var compactAudioOnly by remember(rawUrl) {
+        val low = rawUrl.lowercase()
+        mutableStateOf(
+            low.contains("music.apple.com") ||
+                low.contains("open.spotify.com") ||
+                low.contains("music.youtube.com") ||
+                low.contains("soundcloud.com") ||
+                low.contains("deezer.com") ||
+                (!low.startsWith("http://") && !low.startsWith("https://"))
+        )
+    }
     var connectionsCount by remember { mutableStateOf(FlowDownloadUiPrefs.connectionsPerFile(context)) }
     var isPreviewPlaying by remember { mutableStateOf(false) }
     val previewPlayer = remember(context) { ExoPlayer.Builder(context).build() }
@@ -210,9 +220,32 @@ fun FormatSelectionSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        containerColor = Color(0xF0141416),
+        contentColor = Color.White,
+        scrimColor = Color.Black.copy(alpha = 0.65f),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
+        MaterialTheme(
+            colorScheme = androidx.compose.material3.darkColorScheme(
+                primary = Color(0xFFFA243C),
+                onPrimary = Color.White,
+                primaryContainer = Color(0x33FA243C),
+                onPrimaryContainer = Color(0xFFFFD9DE),
+                secondaryContainer = Color(0xFF2C2C2E),
+                onSecondaryContainer = Color.White,
+                background = Color(0xFF000000),
+                onBackground = Color.White,
+                surface = Color(0xFF141416),
+                onSurface = Color.White,
+                surfaceVariant = Color(0xFF1C1C1E),
+                onSurfaceVariant = Color(0xFF9A9AA0),
+                surfaceContainerLow = Color(0xFF141416),
+                surfaceContainer = Color(0xFF1C1C1E),
+                surfaceContainerHigh = Color(0xFF2C2C2E),
+                outline = Color(0xFF3A3A3C),
+                outlineVariant = Color(0xFF2C2C2E),
+            )
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -896,6 +929,7 @@ fun FormatSelectionSheet(
                     }
                 }
             }
+        }
         }
     }
 
