@@ -858,4 +858,10 @@
     <string name="service_action_back">Back 15 seconds</string>
     <string name="service_action_forward">Forward 15 seconds</string>
     <string name="service_action_stop">Stop</string>
+    <string name="shortcut_radio_short">Radio</string>
+    <string name="shortcut_radio_long">Open OneCraft Radio</string>
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search Music &amp; URLs</string>
+    <string name="qs_tile_play_pause_label">OneCraft Play</string>
+    <string name="qs_tile_driving_mode_label">OneCraft Driving</string>
 </resources>

@@ -481,6 +481,12 @@ fun LibraryMaintenanceSheet(
 
                 MaintenanceTab.STORAGE -> {
                     val totalBytes = artworkCacheBytes + lyricsCacheBytes + tempFilesBytes + databaseSizeBytes
+                    com.tanmaydatta.onecraft.ui.components.StorageUsageBreakdownCard(
+                        refreshKey = totalBytes,
+                        extraArtworkCacheBytes = artworkCacheBytes,
+                        extraUpdatesBytes = tempFilesBytes,
+                        onRefreshRequested = onRefreshCaches,
+                    )
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = VoxPalette.CardHigh,

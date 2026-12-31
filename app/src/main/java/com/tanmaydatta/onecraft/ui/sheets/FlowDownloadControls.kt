@@ -559,6 +559,14 @@ fun FlowStorageDashboardCard(
             }
         }
 
+        // Native Canvas storage usage breakdown visualization across Media, Documents & Downloads
+        com.tanmaydatta.onecraft.ui.components.StorageUsageBreakdownCard(
+            refreshKey = videoCacheBytes + audioCacheBytes + artworkCacheBytes + otherCacheBytes,
+            extraAudioCacheBytes = audioCacheBytes,
+            extraArtworkCacheBytes = artworkCacheBytes,
+            extraUpdatesBytes = videoCacheBytes,
+        )
+
         // Segmented cache breakdown card
         Surface(
             shape = RoundedCornerShape(18.dp),

@@ -417,6 +417,20 @@ fun ViewerScreen(vm: AppViewModel, doc: OpenDocument) {
                             onMoreTools = { ctl.sheet = if (ctl.sheet == ViewerSheet.MoreTools) ViewerSheet.None else ViewerSheet.MoreTools },
                             moreToolsOpen = ctl.sheet == ViewerSheet.MoreTools,
                             chips = listOf(
+                                QuickChip(
+                                    label = stringResource(
+                                        if (vm.bookmarks.isBookmarked(doc, doc.viewer.currentPage)) R.string.sheet_remove_bookmark
+                                        else R.string.sheet_add_bookmark
+                                    ),
+                                    icon = if (vm.bookmarks.isBookmarked(doc, doc.viewer.currentPage)) LucideIcons.BookmarkMinus else LucideIcons.BookmarkPlus,
+                                    tint = ToolHues.organize,
+                                ) { vm.toggleBookmark(doc) },
+                                QuickChip(stringResource(R.string.sheet_tab_bookmarks), LucideIcons.Bookmark, ToolHues.read) {
+                                    ctl.sheet = ViewerSheet.Bookmarks
+                                },
+                                QuickChip(stringResource(R.string.common_share), LucideIcons.Share2, ToolHues.combine) {
+                                    vm.share(doc)
+                                },
                                 QuickChip(stringResource(if (vm.isStarred(doc)) R.string.viewer_unstar_file else R.string.viewer_star_file), LucideIcons.Star, ToolHues.combine) { vm.toggleStar(doc) },
                                 QuickChip(stringResource(R.string.common_tool_read_aloud), LucideIcons.Headphones, ToolHues.read) { vm.startReadAloud(doc) },
                                 QuickChip(stringResource(R.string.common_tool_create_pdf), QuickTool.Create.icon, ToolHues.create) { vm.runQuickTool(doc, QuickTool.Create) },

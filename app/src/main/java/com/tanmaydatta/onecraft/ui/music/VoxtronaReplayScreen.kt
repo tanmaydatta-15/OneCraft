@@ -31,7 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -91,6 +93,10 @@ private data class ReplayStats(
     val uniqueTracks: Int,
     val uniqueArtists: Int,
     val activeDays: Int,
+    val currentStreakDays: Int,
+    val longestStreakDays: Int,
+    val peakWindowLabel: String,
+    val lastSevenDaysActive: List<Pair<String, Boolean>>,
     val topArtists: List<Triple<String, Int, String?>>,
     val topSongs: List<MediaTrack>,
 )
@@ -112,6 +118,8 @@ fun VoxtronaReplayScreen(
     var selectedRangeName by rememberSaveable { mutableStateOf(ReplayTimeRange.ALL_TIME.name) }
     val selectedRange = ReplayTimeRange.entries.firstOrNull { it.name == selectedRangeName } ?: ReplayTimeRange.ALL_TIME
     var isSharingCard by remember { mutableStateOf(false) }
+    var showWrappedDeck by remember { mutableStateOf(false) }
+    var showStreakDialog by remember { mutableStateOf(false) }
 
     val hasAnyPlayedHistory = remember(tracks) {
         tracks.any { it.playCount > 0 || it.lastPlayedAt > 0L }
@@ -130,9 +138,63 @@ fun VoxtronaReplayScreen(
             it.durationMs.coerceAtLeast(0L) * plays
         }
         val dayFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val allPlayedDates = tracks.filter { it.lastPlayedAt > 0L }
+            .mapTo(HashSet()) { dayFmt.format(Date(it.lastPlayedAt)) }
         val activeDays = played.filter { it.lastPlayedAt > 0L }
             .mapTo(HashSet()) { dayFmt.format(Date(it.lastPlayedAt)) }
             .size
+
+        // Compute current & longest daily listening streaks from real play timestamps
+        val oneDayMs = 24L * 60L * 60L * 1000L
+        val sortedDayEpochs = allPlayedDates.mapNotNull { runCatching { dayFmt.parse(it)?.time }.getOrNull() }.sorted()
+        var longestStreak = 0
+        var run = 0
+        var prevEpoch: Long? = null
+        for (ep in sortedDayEpochs) {
+            if (prevEpoch != null && kotlin.math.abs(ep - prevEpoch - oneDayMs) < oneDayMs / 2) {
+                run++
+            } else {
+                run = 1
+            }
+            if (run > longestStreak) longestStreak = run
+            prevEpoch = ep
+        }
+        var currentStreak = 0
+        val cal = java.util.Calendar.getInstance()
+        val todayKey = dayFmt.format(cal.time)
+        if (!allPlayedDates.contains(todayKey)) {
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        while (allPlayedDates.contains(dayFmt.format(cal.time))) {
+            currentStreak++
+            cal.add(java.util.Calendar.DAY_OF_YEAR, -1)
+        }
+        val dayLabelFmt = SimpleDateFormat("EEE", Locale.US)
+        val lastSeven = (6 downTo 0).map { daysAgo ->
+            val c = java.util.Calendar.getInstance()
+            c.add(java.util.Calendar.DAY_OF_YEAR, -daysAgo)
+            val key = dayFmt.format(c.time)
+            dayLabelFmt.format(c.time).take(1) to allPlayedDates.contains(key)
+        }
+        val hourCounts = IntArray(4)
+        played.filter { it.lastPlayedAt > 0L }.forEach { t ->
+            val c = java.util.Calendar.getInstance().apply { timeInMillis = t.lastPlayedAt }
+            val h = c.get(java.util.Calendar.HOUR_OF_DAY)
+            val bucket = when (h) {
+                in 5..11 -> 0
+                in 12..16 -> 1
+                in 17..21 -> 2
+                else -> 3
+            }
+            hourCounts[bucket] += t.playCount.coerceAtLeast(1)
+        }
+        val peakWindow = when (hourCounts.indices.maxByOrNull { hourCounts[it] } ?: 2) {
+            0 -> "Morning"
+            1 -> "Afternoon"
+            2 -> "Evening"
+            else -> "Late Night"
+        }
+
         val topArtists = played
             .mapNotNull { track ->
                 val cleaned = cleanReplayArtist(track.artist)
@@ -157,6 +219,10 @@ fun VoxtronaReplayScreen(
             uniqueTracks = played.size,
             uniqueArtists = allKnownArtists.size.coerceAtLeast(topArtists.size),
             activeDays = activeDays,
+            currentStreakDays = currentStreak,
+            longestStreakDays = longestStreak,
+            peakWindowLabel = peakWindow,
+            lastSevenDaysActive = lastSeven,
             topArtists = topArtists,
             topSongs = topSongs,
         )
@@ -220,6 +286,96 @@ fun VoxtronaReplayScreen(
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         ),
                                         color = if (selected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item(key = "replay_wrapped_streak_row") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Surface(
+                            onClick = {
+                                haptics.tick()
+                                showStreakDialog = true
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = VoxPalette.Card,
+                            border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .testTag("replay_streak_badge"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.LocalFireDepartment,
+                                    contentDescription = "Listening streak",
+                                    tint = VoxPalette.Accent,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column {
+                                    Text(
+                                        text = "${stats.currentStreakDays}d streak",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = VoxPalette.TextPrimary,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = "Best ${stats.longestStreakDays}d",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = VoxPalette.TextSecondary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                haptics.press()
+                                showWrappedDeck = true
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = Color.Black,
+                            border = BorderStroke(0.8.dp, Color(0xFF27272A)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 52.dp)
+                                .testTag("replay_open_wrapped_deck"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoStories,
+                                    contentDescription = "Open Wrapped story deck",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column {
+                                    Text(
+                                        text = "Wrapped Deck",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = "5 OLED slides",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFA1A1AA),
+                                        maxLines = 1,
                                     )
                                 }
                             }
@@ -365,7 +521,9 @@ fun VoxtronaReplayScreen(
                                         shape = CircleShape,
                                         color = Color.White.copy(alpha = 0.2f),
                                         border = BorderStroke(0.7.dp, Color.White.copy(alpha = 0.35f)),
-                                        modifier = Modifier.testTag("replay_share_card_btn"),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("replay_share_card_btn"),
                                     ) {
                                         Row(
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -586,6 +744,109 @@ fun VoxtronaReplayScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showStreakDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showStreakDialog = false },
+            containerColor = VoxPalette.Card,
+            titleContentColor = VoxPalette.TextPrimary,
+            textContentColor = VoxPalette.TextSecondary,
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalFireDepartment,
+                        contentDescription = null,
+                        tint = VoxPalette.Accent,
+                    )
+                    Text("Listening Streak")
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Current streak: ${stats.currentStreakDays} day${if (stats.currentStreakDays == 1) "" else "s"}\nLongest streak: ${stats.longestStreakDays} days\nActive days (${selectedRange.label}): ${stats.activeDays}\nPeak window: ${stats.peakWindowLabel}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = VoxPalette.TextPrimary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        stats.lastSevenDaysActive.forEach { (dayLabel, active) ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (active) VoxPalette.Accent else VoxPalette.Divider),
+                                )
+                                Text(
+                                    text = dayLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) VoxPalette.TextPrimary else VoxPalette.TextSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { showStreakDialog = false },
+                ) {
+                    Text("Close", color = VoxPalette.Accent)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showStreakDialog = false
+                        showWrappedDeck = true
+                    },
+                ) {
+                    Text("Open Wrapped", color = VoxPalette.TextPrimary)
+                }
+            },
+        )
+    }
+
+    if (showWrappedDeck) {
+        val deckData = remember(stats, selectedRange) {
+            com.tanmaydatta.onecraft.ui.wrapped.WrappedDeckData(
+                rangeBadge = selectedRange.badge,
+                totalPlays = stats.totalPlays,
+                totalMinutes = stats.totalMinutes,
+                uniqueTracks = stats.uniqueTracks,
+                uniqueArtists = stats.uniqueArtists,
+                activeDays = stats.activeDays,
+                currentStreakDays = stats.currentStreakDays,
+                longestStreakDays = stats.longestStreakDays,
+                peakWindowLabel = stats.peakWindowLabel,
+                lastSevenDaysActive = stats.lastSevenDaysActive,
+                topArtists = stats.topArtists,
+                topSongs = stats.topSongs,
+            )
+        }
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { showWrappedDeck = false },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            com.tanmaydatta.onecraft.ui.wrapped.WrappedStoryDeck(
+                data = deckData,
+                accentColor = accentColor,
+                onDismiss = { showWrappedDeck = false },
+            )
         }
     }
 }

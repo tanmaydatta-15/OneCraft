@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +80,7 @@ fun VoxtronaRadioScreen(
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenSleepTimer: () -> Unit = {},
+    onOpenDrivingMode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks } }
@@ -118,10 +120,48 @@ fun VoxtronaRadioScreen(
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = VoxPalette.TextSecondary,
                     )
-                    SleepTimerPill(
-                        onClick = onOpenSleepTimer,
-                        testTag = "radio_sleep_timer_pill",
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            onClick = {
+                                haptics.tick()
+                                onOpenDrivingMode()
+                            },
+                            shape = CircleShape,
+                            color = VoxPalette.Card,
+                            border = BorderStroke(0.7.dp, VoxPalette.Divider),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("radio_drive_mode_pill"),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DirectionsCar,
+                                    contentDescription = "Open driving mode",
+                                    tint = VoxPalette.TextSecondary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = "Drive",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = VoxPalette.TextPrimary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        SleepTimerPill(
+                            onClick = onOpenSleepTimer,
+                            testTag = "radio_sleep_timer_pill",
+                        )
+                    }
                 }
             }
 

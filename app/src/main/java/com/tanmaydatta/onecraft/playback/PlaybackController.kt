@@ -68,12 +68,33 @@ class PlaybackController(
     private var artworkWarmupJob: Job? = null
     private var volumeRampJob: Job? = null
     private var pendingQueue: Pair<List<MediaTrack>, Int>? = null
+    private var pendingPausedSession: Triple<List<MediaTrack>, Int, Long>? = null
     private var pendingTrackId: String? = null
     private var pauseAfterCurrentTrack: Boolean = false
     private var crossfadeSeconds: Int = 0
     private var fadeOutBeforePausing: Boolean = true
     private var crossfadeTriggeredForItem: String? = null
+    private var lastSessionPersistElapsedMs: Long = 0L
     private val artworkByteCache = ConcurrentHashMap<String, ByteArray>()
+    private val sessionPrefs by lazy {
+        context.getSharedPreferences(SESSION_PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
+    data class SavedPlaybackSession(
+        val trackIds: List<String>,
+        val currentTrackId: String,
+        val currentIndex: Int,
+        val positionMs: Long,
+    )
+
+    companion object {
+        private const val SESSION_PREFS_NAME = "onecraft_session_state"
+        private const val KEY_QUEUE_IDS = "queue_track_ids_json"
+        private const val KEY_CURRENT_ID = "current_track_id"
+        private const val KEY_CURRENT_INDEX = "current_index"
+        private const val KEY_POSITION_MS = "position_ms"
+        private const val SESSION_SAVE_THROTTLE_MS = 5_000L
+    }
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
@@ -103,7 +124,11 @@ class PlaybackController(
                 attachListener(controller)
                 pendingQueue?.let { (tracks, startIndex) ->
                     pendingQueue = null
+                    pendingPausedSession = null
                     playQueueInternal(controller, tracks, startIndex)
+                } ?: pendingPausedSession?.let { (tracks, startIndex, posMs) ->
+                    pendingPausedSession = null
+                    restoreQueuePausedInternal(controller, tracks, startIndex, posMs)
                 }
             }
         }, ContextCompat.getMainExecutor(context))
@@ -132,6 +157,7 @@ class PlaybackController(
                     startProgressPolling()
                 } else {
                     stopProgressPolling()
+                    persistSessionNow(forcePositionMs = controller.currentPosition.coerceAtLeast(0L))
                     scope.launch(Dispatchers.IO) {
                         com.tanmaydatta.onecraft.metadata.AudioMetadataEngine.flushAllPendingWritesExcept(
                             context = context,
@@ -228,6 +254,7 @@ class PlaybackController(
                     )
                 }
                 // Warm artwork cache in background ONLY for next session/neighbors without calling replaceMediaItem on active playback
+                persistSessionNow(forcePositionMs = 0L)
                 prewarmNeighborArtwork(queue, resolvedIdx)
             }
 
@@ -271,6 +298,7 @@ class PlaybackController(
         val selected = tracks[safeIdx]
 
         // Immediately stop stale progress polling so the outgoing track's position never overwrites the new track
+        pendingPausedSession = null
         stopProgressPolling()
         artworkWarmupJob?.cancel()
         pendingTrackId = selected.id
@@ -310,7 +338,131 @@ class PlaybackController(
         }
 
         onTrackStarted(selected.id)
+        persistSessionNow(forcePositionMs = 0L)
         prewarmNeighborArtwork(tracks, safeIdx)
+    }
+
+    fun readSavedSession(): SavedPlaybackSession? {
+        return runCatching {
+            val json = sessionPrefs.getString(KEY_QUEUE_IDS, null) ?: return null
+            val arr = org.json.JSONArray(json)
+            val ids = buildList(arr.length()) {
+                for (i in 0 until arr.length()) {
+                    val id = arr.optString(i)
+                    if (id.isNotBlank()) add(id)
+                }
+            }
+            if (ids.isEmpty()) return null
+            val currentId = sessionPrefs.getString(KEY_CURRENT_ID, "").orEmpty()
+            val savedIdx = sessionPrefs.getInt(KEY_CURRENT_INDEX, 0).coerceIn(0, ids.lastIndex)
+            val posMs = sessionPrefs.getLong(KEY_POSITION_MS, 0L).coerceAtLeast(0L)
+            SavedPlaybackSession(
+                trackIds = ids,
+                currentTrackId = currentId.ifBlank { ids[savedIdx] },
+                currentIndex = savedIdx,
+                positionMs = posMs,
+            )
+        }.getOrNull()
+    }
+
+    /**
+     * Restores the last listening queue and exact playback position in a PAUSED state
+     * so audio never plays unexpectedly on app launch.
+     */
+    fun restoreQueuePaused(tracks: List<MediaTrack>, startIndex: Int, positionMs: Long) {
+        if (tracks.isEmpty() || _uiState.value.currentTrack != null || pendingQueue != null) return
+        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        val selected = tracks[safeIdx]
+        val maxDur = selected.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val safePos = positionMs.coerceIn(0L, maxDur)
+
+        val controller = mediaController
+        if (controller == null) {
+            pendingPausedSession = Triple(tracks, safeIdx, safePos)
+            _uiState.update {
+                it.copy(
+                    currentTrack = selected,
+                    queue = tracks,
+                    currentIndex = safeIdx,
+                    durationMs = selected.durationMs,
+                    positionMs = safePos,
+                    isPlaying = false,
+                    isBuffering = false,
+                    isVideoContent = selected.mediaType == MediaType.VIDEO,
+                )
+            }
+            connect()
+        } else {
+            restoreQueuePausedInternal(controller, tracks, safeIdx, safePos)
+        }
+    }
+
+    private fun restoreQueuePausedInternal(
+        controller: MediaController,
+        tracks: List<MediaTrack>,
+        startIndex: Int,
+        positionMs: Long,
+    ) {
+        if (tracks.isEmpty()) return
+        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        val selected = tracks[safeIdx]
+        val safePos = positionMs.coerceAtLeast(0L)
+        stopProgressPolling()
+        pendingTrackId = null
+
+        _uiState.update {
+            it.copy(
+                currentTrack = selected,
+                queue = tracks,
+                currentIndex = safeIdx,
+                durationMs = selected.durationMs,
+                positionMs = safePos,
+                isPlaying = false,
+                isBuffering = false,
+                isVideoContent = selected.mediaType == MediaType.VIDEO,
+            )
+        }
+        val mediaItems = tracks.map { track ->
+            buildMediaItem(track, artworkByteCache[track.id])
+        }
+        runCatching {
+            controller.playWhenReady = false
+            controller.setMediaItems(mediaItems, safeIdx, safePos)
+            controller.prepare()
+            controller.pause()
+        }
+        prewarmNeighborArtwork(tracks, safeIdx)
+    }
+
+    private fun persistSessionNow(forcePositionMs: Long? = null) {
+        val state = _uiState.value
+        val current = state.currentTrack
+        val queue = state.queue
+        if (current == null || queue.isEmpty()) return
+        // Do not overwrite user's last audio session with transient external previews
+        if (current.id.startsWith("ext_")) return
+        val posMs = (forcePositionMs ?: state.positionMs).coerceAtLeast(0L)
+        val safeIdx = state.currentIndex.coerceIn(0, queue.lastIndex)
+        lastSessionPersistElapsedMs = android.os.SystemClock.elapsedRealtime()
+        val cappedQueue = if (queue.size <= 250) queue else {
+            val start = (safeIdx - 50).coerceAtLeast(0)
+            val end = (start + 250).coerceAtMost(queue.size)
+            queue.subList(start, end)
+        }
+        val mappedIdx = cappedQueue.indexOfFirst { it.id == current.id }.coerceAtLeast(0)
+        val arr = org.json.JSONArray()
+        cappedQueue.forEach { arr.put(it.id) }
+        sessionPrefs.edit()
+            .putString(KEY_QUEUE_IDS, arr.toString())
+            .putString(KEY_CURRENT_ID, current.id)
+            .putInt(KEY_CURRENT_INDEX, mappedIdx)
+            .putLong(KEY_POSITION_MS, posMs)
+            .apply()
+    }
+
+    private fun clearSavedSession() {
+        lastSessionPersistElapsedMs = 0L
+        sessionPrefs.edit().clear().apply()
     }
 
     private fun prewarmNeighborArtwork(tracks: List<MediaTrack>, currentIdx: Int) {
@@ -327,10 +479,12 @@ class PlaybackController(
 
     fun dismissPlayback() {
         pendingQueue = null
+        pendingPausedSession = null
         pendingTrackId = null
         artworkWarmupJob?.cancel()
         artworkWarmupJob = null
         stopProgressPolling()
+        clearSavedSession()
         mediaController?.let { controller ->
             runCatching {
                 controller.pause()
@@ -353,6 +507,7 @@ class PlaybackController(
         val mediaItem = buildMediaItem(track, artworkByteCache[track.id])
         controller.addMediaItem(insertIndex, mediaItem)
         _uiState.update { it.copy(queue = currentQueue) }
+        persistSessionNow()
         if (!artworkByteCache.containsKey(track.id)) {
             scope.launch(Dispatchers.IO) {
                 loadArtworkBytes(track)
@@ -382,6 +537,7 @@ class PlaybackController(
                 currentIndex = newCurrentIndex
             )
         }
+        persistSessionNow()
     }
 
     fun setPauseAtEndOfTrack(enabled: Boolean) {
@@ -417,6 +573,7 @@ class PlaybackController(
                 currentTrack = currentQueue.getOrNull(newIndex)
             )
         }
+        persistSessionNow()
     }
 
     fun clearQueue(keepCurrent: Boolean = true) {
@@ -441,6 +598,7 @@ class PlaybackController(
                 currentIndex = 0
             )
         }
+        persistSessionNow()
     }
 
     fun appendTracksToQueue(tracks: List<MediaTrack>, autoStartIfEnded: Boolean = false) {
@@ -693,8 +851,10 @@ class PlaybackController(
     }
 
     fun seekTo(positionMs: Long) {
-        mediaController?.seekTo(positionMs.coerceAtLeast(0L))
-        _uiState.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+        val clamped = positionMs.coerceAtLeast(0L)
+        mediaController?.seekTo(clamped)
+        _uiState.update { it.copy(positionMs = clamped) }
+        persistSessionNow(forcePositionMs = clamped)
     }
 
     fun skipNext() {
@@ -903,6 +1063,10 @@ class PlaybackController(
                                 )
                             }
                         }
+                    }
+                    val nowElapsed = android.os.SystemClock.elapsedRealtime()
+                    if (playingNow && nowElapsed - lastSessionPersistElapsedMs >= SESSION_SAVE_THROTTLE_MS) {
+                        persistSessionNow(forcePositionMs = pos)
                     }
                     val nearCrossfade = cfMs > 0L && dur > 0L && (dur - pos) <= cfMs + 1000L
                     delay(if (nearCrossfade) 250L else 500L)

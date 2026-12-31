@@ -74,8 +74,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1463,9 +1468,10 @@ fun GroupedTrackRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val showTotalDuration = LocalShowTotalDuration.current
+    val haptic = LocalHapticFeedback.current
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Column(modifier = modifier.padding(horizontal = 16.dp)) {
+    val rowSurface: @Composable () -> Unit = {
         Surface(
             shape = shape,
             color = if (isCurrent) cs.primaryContainer.copy(alpha = 0.42f) else cs.surfaceContainerLow,
@@ -1580,6 +1586,57 @@ fun GroupedTrackRow(
                     }
                 }
             }
+        }
+    }
+
+    Column(modifier = modifier.padding(horizontal = 16.dp)) {
+        if (onPlayNext != null) {
+            val swipeState = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    if (value == SwipeToDismissBoxValue.StartToEnd) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onPlayNext()
+                    }
+                    false
+                }
+            )
+            SwipeToDismissBox(
+                state = swipeState,
+                enableDismissFromStartToEnd = true,
+                enableDismissFromEndToStart = false,
+                backgroundContent = {
+                    val active = swipeState.targetValue == SwipeToDismissBoxValue.StartToEnd
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(shape)
+                            .background(if (active) cs.primaryContainer else cs.surfaceContainerHigh)
+                            .padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                contentDescription = "Play next",
+                                tint = if (active) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Play next",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                            )
+                        }
+                    }
+                },
+                content = { rowSurface() }
+            )
+        } else {
+            rowSurface()
         }
         if (showDivider) {
             Spacer(modifier = Modifier.height(2.dp))

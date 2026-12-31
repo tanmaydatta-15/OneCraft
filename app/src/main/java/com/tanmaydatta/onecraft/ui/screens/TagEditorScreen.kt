@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -431,6 +433,73 @@ fun TagEditorScreen(
                     }
                 }
 
+                // Smart Clean & OLED Card Quick Tools
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TagQuickChip(
+                        label = "Clean & Case",
+                        testTag = "tag_quick_clean_btn",
+                        onClick = {
+                            title = smartTitleCase(title)
+                            artist = smartTitleCase(artist)
+                            album = smartTitleCase(album)
+                            albumArtist = smartTitleCase(albumArtist)
+                            onShowMessage("Cleaned spacing & capitalization")
+                        }
+                    )
+                    TagQuickChip(
+                        label = "Parse Filename",
+                        testTag = "tag_quick_parse_btn",
+                        onClick = {
+                            val rawName = Uri.decode(track.uriString)
+                                .substringBefore('?')
+                                .substringAfterLast('/')
+                                .substringBeforeLast('.')
+                                .replace('_', ' ')
+                                .trim()
+                            val parsed = parseArtistAndTitle(rawName)
+                            if (parsed.first.isNotBlank()) trackNumber = parsed.first
+                            if (parsed.second.isNotBlank()) artist = parsed.second
+                            if (parsed.third.isNotBlank()) title = parsed.third
+                            onShowMessage("Parsed tags from filename")
+                        }
+                    )
+                    TagQuickChip(
+                        label = "Clear Unknowns",
+                        testTag = "tag_quick_clear_unknown_btn",
+                        onClick = {
+                            if (isUnknownPlaceholder(artist)) artist = ""
+                            if (isUnknownPlaceholder(album)) album = ""
+                            if (isUnknownPlaceholder(albumArtist)) albumArtist = ""
+                            if (isUnknownPlaceholder(genre)) genre = ""
+                            onShowMessage("Cleared unknown placeholders")
+                        }
+                    )
+                    TagQuickChip(
+                        label = "OLED Card",
+                        testTag = "tag_quick_oled_card_btn",
+                        onClick = {
+                            scope.launch {
+                                TagCardExporter.exportAndShare(
+                                    context = context,
+                                    title = title,
+                                    artist = artist,
+                                    album = album,
+                                    year = year,
+                                    lyricsSnippet = embeddedLyrics,
+                                ).onFailure {
+                                    onShowMessage("Unable to export OLED card.")
+                                }
+                            }
+                        }
+                    )
+                }
+
                 // Embedded Lyrics Grouped Action Card
                 TagGroupedCard(sectionTitle = "LYRICS") {
                     val lineCount = remember(embeddedLyrics) {
@@ -727,3 +796,69 @@ private fun GroupedTagInputRow(
         )
     }
 }
+
+@Composable
+private fun TagQuickChip(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.glassBorderColor()),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun smartTitleCase(raw: String): String {
+    val cleaned = raw.trim().replace(Regex("\\s+"), " ")
+    if (cleaned.isEmpty()) return cleaned
+    val minorWords = setOf("a", "an", "and", "at", "by", "for", "from", "in", "of", "on", "or", "the", "to")
+    return cleaned.split(" ").mapIndexed { idx, word ->
+        val lower = word.lowercase()
+        when {
+            word.startsWith("(") && word.length > 1 -> "(" + word.drop(1).replaceFirstChar { it.uppercase() }
+            idx > 0 && lower in minorWords -> lower
+            else -> lower.replaceFirstChar { it.uppercase() }
+        }
+    }.joinToString(" ")
+}
+
+private fun isUnknownPlaceholder(value: String): Boolean {
+    val v = value.trim().lowercase()
+    return v == "<unknown>" || v == "unknown" || v == "unknown artist" || v == "unknown album" || v == "various"
+}
+
+private fun parseArtistAndTitle(name: String): Triple<String, String, String> {
+    var working = name.trim()
+    var num = ""
+    val trackPrefix = Regex("""^(\d{1,3})\s*[-._)]\s*(.+)$""").find(working)
+    if (trackPrefix != null) {
+        num = trackPrefix.groupValues[1].trimStart('0').ifBlank { "0" }
+        working = trackPrefix.groupValues[2].trim()
+    }
+    val parts = working.split(" - ", limit = 2).map { it.trim() }
+    return if (parts.size == 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) {
+        Triple(num, parts[0], parts[1])
+    } else {
+        Triple(num, "", working)
+    }
+}
+

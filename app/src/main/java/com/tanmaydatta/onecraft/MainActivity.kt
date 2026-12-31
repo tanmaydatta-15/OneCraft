@@ -234,6 +234,77 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        val ev = event ?: return super.onKeyDown(keyCode, event)
+        if (ev.repeatCount > 0) return super.onKeyDown(keyCode, event)
+
+        when (keyCode) {
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                echoViewModel.playbackController.togglePlayPause()
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                if (!echoViewModel.playbackState.value.isPlaying) {
+                    echoViewModel.playbackController.togglePlayPause()
+                }
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                echoViewModel.playbackController.pause()
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                echoViewModel.playbackController.skipNext()
+                return true
+            }
+            android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                echoViewModel.playbackController.skipPrevious()
+                return true
+            }
+        }
+
+        if (ev.isCtrlPressed) {
+            when (keyCode) {
+                android.view.KeyEvent.KEYCODE_F -> {
+                    echoViewModel.handleWidgetDeepLink(OneCraftWidgetActions.TOOL_SEARCH)
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_D -> {
+                    echoViewModel.requestToggleDrivingMode()
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_SPACE -> {
+                    echoViewModel.playbackController.togglePlayPause()
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    echoViewModel.playbackController.skipNext()
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    echoViewModel.playbackController.skipPrevious()
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_M -> {
+                    com.tanmaydatta.onecraft.playback.OneCraftMediaSessionService.toggleMute()
+                    return true
+                }
+                android.view.KeyEvent.KEYCODE_S -> {
+                    echoViewModel.playbackController.toggleShuffle()
+                    return true
+                }
+            }
+        } else if (keyCode == android.view.KeyEvent.KEYCODE_SPACE && echoViewModel.hasActiveTrack.value) {
+            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            val typing = imm?.isAcceptingText == true || currentFocus is android.widget.EditText
+            if (!typing) {
+                echoViewModel.playbackController.togglePlayPause()
+                return true
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
     override fun onPictureInPictureModeChanged(
         isInPictureInPictureMode: Boolean,
         newConfig: Configuration

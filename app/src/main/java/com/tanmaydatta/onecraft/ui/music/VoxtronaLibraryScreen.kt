@@ -28,10 +28,13 @@ import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlaylistPlay
@@ -80,6 +83,9 @@ fun VoxtronaLibraryScreen(
     onOpenSleepTimer: () -> Unit = {},
     onOpenBackupRestore: () -> Unit = {},
     onOpenMaintenance: () -> Unit = {},
+    onOpenDrivingMode: () -> Unit = {},
+    onOpenRingtoneTrimmer: () -> Unit = {},
+    onOpenVoiceMemo: () -> Unit = {},
     onOpenSmartPlaylist: (SmartPlaylistItem) -> Unit = {},
     onPlayTracks: (MediaTrack, List<MediaTrack>) -> Unit,
     playlistCoverVersion: Int = 0,
@@ -595,6 +601,42 @@ fun VoxtronaLibraryScreen(
                             subtitle = "Duplicates, missing art, lyrics & storage",
                             onClick = onOpenMaintenance,
                             testTag = "library_tool_maintenance",
+                        )
+                        HorizontalDivider(
+                            color = VoxPalette.Divider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 58.dp),
+                        )
+                        LibraryToolRow(
+                            icon = Icons.Rounded.DirectionsCar,
+                            title = "Driving Mode",
+                            subtitle = "Big-button Bluetooth player & keep awake",
+                            onClick = onOpenDrivingMode,
+                            testTag = "library_tool_driving_mode",
+                        )
+                        HorizontalDivider(
+                            color = VoxPalette.Divider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 58.dp),
+                        )
+                        LibraryToolRow(
+                            icon = Icons.Rounded.ContentCut,
+                            title = "Trim & Ringtone",
+                            subtitle = "Cut clips with fade-in/out & save ringtones",
+                            onClick = onOpenRingtoneTrimmer,
+                            testTag = "library_tool_trimmer",
+                        )
+                        HorizontalDivider(
+                            color = VoxPalette.Divider,
+                            thickness = 0.5.dp,
+                            modifier = Modifier.padding(start = 58.dp),
+                        )
+                        LibraryToolRow(
+                            icon = Icons.Rounded.Mic,
+                            title = "Voice Memo",
+                            subtitle = "Quick AAC recorder saved to Music/OneCraft Memos",
+                            onClick = onOpenVoiceMemo,
+                            testTag = "library_tool_voice_memo",
                         )
                     }
                 }

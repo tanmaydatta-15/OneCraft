@@ -22,6 +22,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -41,9 +43,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
 import com.tanmaydatta.onecraft.ui.theme.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import com.tanmaydatta.onecraft.ui.theme.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -77,6 +84,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.constrainWidth
@@ -298,6 +310,61 @@ fun QueuePane(
             val settling = settlingKey == rowKey
             val currentRowKey by rememberUpdatedState(rowKey)
             val lift by animateFloatAsState(if (isDragged) 1.03f else 1f, label = "lift")
+            val finishDrag = {
+                val from = dragStartPos
+                val to = order.indexOf(index)
+                val move = queueDragMove(dragStartOrder, from, to, currentUpNext)
+                if (move != null) currentOnMove(move.first, move.second)
+                else if (order.toList() != currentUpNext) { order.clear(); order.addAll(currentUpNext) }
+                val left = dragOffset
+                val key = currentRowKey
+                if (left != 0f) settlingKey = key
+                dragging = null
+                dragOffset = 0f
+                if (left != 0f) settleScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    settle.snapTo(left)
+                    settlingKey = key
+                    try {
+                        settle.animateTo(0f, spring(dampingRatio = 1f, stiffness = 700f))
+                    } finally {
+                        if (settlingKey == key) settlingKey = null
+                    }
+                }
+            }
+            val swipeState = rememberSwipeToDismissBoxState(
+                confirmValueChange = { value ->
+                    if (value == SwipeToDismissBoxValue.EndToStart && !isDragged) {
+                        haptics.tick()
+                        onRemoveIndex(index)
+                        true
+                    } else {
+                        false
+                    }
+                },
+            )
+            val prevQueueIdx = order.getOrNull(pos - 1)
+            val nextQueueIdx = order.getOrNull(pos + 1)
+            val customA11yActions = buildList {
+                if (canDrag && prevQueueIdx != null) {
+                    add(CustomAccessibilityAction("Move up in queue") {
+                        haptics.tick()
+                        currentOnMove(index, prevQueueIdx)
+                        true
+                    })
+                }
+                if (canDrag && nextQueueIdx != null) {
+                    add(CustomAccessibilityAction("Move down in queue") {
+                        haptics.tick()
+                        currentOnMove(index, nextQueueIdx)
+                        true
+                    })
+                }
+                add(CustomAccessibilityAction("Remove from queue") {
+                    haptics.tick()
+                    onRemoveIndex(index)
+                    true
+                })
+            }
             Box(
                 Modifier
                     .zIndex(if (isDragged || settling) 1f else 0f)
@@ -306,8 +373,9 @@ fun QueuePane(
                         scaleX = lift
                         scaleY = lift
                     }
-                    // Held or settling, the row is placed by the drag and the settle alone.
                     .then(if (isDragged || settling) Modifier else Modifier.animateItem())
+                    .semantics { customActions = customA11yActions }
+                    .testTag("queue_row_$rowKey")
                     .then(
                         if (!canDrag) Modifier else Modifier.pointerInput(index) {
                             detectDragGesturesAfterLongPress(
@@ -318,33 +386,7 @@ fun QueuePane(
                                     dragStartOrder = order.toList()
                                     dragOffset = 0f
                                 },
-                                onDragEnd = {
-                                    val from = dragStartPos
-                                    val to = order.indexOf(index)
-                                    val move = queueDragMove(dragStartOrder, from, to, currentUpNext)
-                                    if (move != null) currentOnMove(move.first, move.second)
-                                    // Nothing moved (let go short of another row, too): the rows go back to Up next
-                                    // as it is now. It may have moved on while the row was held (the song ended, radio
-                                    // came in), which the rows don't follow mid-drag; kept as they were, they went on
-                                    // listing the song now playing as still to come until the queue next changed.
-                                    else if (order.toList() != currentUpNext) { order.clear(); order.addAll(currentUpNext) }
-                                    // From where the finger let go into the row's place.
-                                    val left = dragOffset
-                                    val key = currentRowKey
-                                    if (left != 0f) settlingKey = key
-                                    dragging = null
-                                    dragOffset = 0f
-                                    // Undispatched, so the row is at [left] in the same frame the drag lets go of it.
-                                    if (left != 0f) settleScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
-                                        settle.snapTo(left)
-                                        settlingKey = key
-                                        try {
-                                            settle.animateTo(0f, spring(dampingRatio = 1f, stiffness = 700f))
-                                        } finally {
-                                            if (settlingKey == key) settlingKey = null
-                                        }
-                                    }
-                                },
+                                onDragEnd = { finishDrag() },
                                 onDragCancel = {
                                     order.clear(); order.addAll(currentUpNext)
                                     dragging = null
@@ -358,8 +400,73 @@ fun QueuePane(
                         },
                     ),
             ) {
-                Column {
-                    QueueRow(song, isCurrent = false, isPlaying = false, handle = canDrag, onClick = { onPlayIndex(index) }, onRemove = { onRemoveIndex(index) })
+                SwipeToDismissBox(
+                    state = swipeState,
+                    enableDismissFromStartToEnd = false,
+                    enableDismissFromEndToStart = dragging == null,
+                    backgroundContent = {
+                        val isSwiping = swipeState.targetValue == SwipeToDismissBoxValue.EndToStart
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(AppShapes.small)
+                                .background(
+                                    if (isSwiping) MaterialTheme.colorScheme.errorContainer
+                                    else MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+                                )
+                                .padding(end = 20.dp),
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = "Remove",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.padding(end = 8.dp),
+                                )
+                                androidx.compose.material3.Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Remove from queue",
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    },
+                ) {
+                    Box(Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.01f))) {
+                        QueueRow(
+                            song = song,
+                            isCurrent = false,
+                            isPlaying = false,
+                            handle = canDrag,
+                            onClick = { onPlayIndex(index) },
+                            onRemove = { onRemoveIndex(index) },
+                            dragHandleModifier = if (!canDrag) Modifier else Modifier
+                                .testTag("queue_drag_handle_$rowKey")
+                                .pointerInput(index) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            haptics.press()
+                                            dragging = index
+                                            dragStartPos = order.indexOf(index)
+                                            dragStartOrder = order.toList()
+                                            dragOffset = 0f
+                                        },
+                                        onDragEnd = { finishDrag() },
+                                        onDragCancel = {
+                                            order.clear(); order.addAll(currentUpNext)
+                                            dragging = null
+                                            dragOffset = 0f
+                                        },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        dragOffset += dragAmount
+                                        stepThrough(index)
+                                    }
+                                },
+                        )
+                    }
                 }
             }
             if (pos == order.lastIndex) Spacer(Modifier.height(8.dp))
@@ -427,12 +534,45 @@ private fun PaneLabel(text: String) {
 }
 
 @Composable
-private fun QueueRow(song: Song, isCurrent: Boolean, isPlaying: Boolean, handle: Boolean, onClick: () -> Unit, onRemove: (() -> Unit)?) {
+private fun QueueRow(
+    song: Song,
+    isCurrent: Boolean,
+    isPlaying: Boolean,
+    handle: Boolean,
+    onClick: () -> Unit,
+    onRemove: (() -> Unit)?,
+    dragHandleModifier: Modifier = Modifier,
+) {
     Row(
-        Modifier.fillMaxWidth().height(QUEUE_ROW).clip(AppShapes.small).clickable(onClick = onClick),
+        Modifier
+            .fillMaxWidth()
+            .height(QUEUE_ROW)
+            .clip(AppShapes.small)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = if (isCurrent) {
+                    "Now playing: ${song.title} by ${song.artist}"
+                } else {
+                    "${song.title} by ${song.artist}. Tap to play, swipe left to remove."
+                }
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (handle) Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DragHandle), "Drag to reorder", Modifier.padding(end = 10.dp).size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (handle) {
+            Box(
+                modifier = dragHandleModifier
+                    .size(width = 48.dp, height = QUEUE_ROW)
+                    .semantics { contentDescription = "Drag to reorder ${song.title}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.DragHandle),
+                    null,
+                    Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
         Box(Modifier.size(50.dp)) {
             Artwork(song.thumbnailUrl.artworkAt(ROW_ART_PX), Modifier.fillMaxHeight().width(50.dp), AppShapes.extraSmall)
         }
@@ -455,7 +595,12 @@ private fun QueueRow(song: Song, isCurrent: Boolean, isPlaying: Boolean, handle:
         }
         if (isCurrent) NowPlayingBars(isPlaying, MaterialTheme.colorScheme.onSurface, Modifier.padding(horizontal = 12.dp))
         if (onRemove != null) {
-            IconButton(onClick = onRemove) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(
+                onClick = onRemove,
+                modifier = Modifier.semantics { contentDescription = "Remove ${song.title} from queue" },
+            ) {
+                Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

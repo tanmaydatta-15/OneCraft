@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -120,7 +122,7 @@ jobs:
             cp .env.example .env
           fi
 
-      - name: Compute Monotonic OTA Version & Patch Gradle
+      - name: Compute Monotonic OTA Version (1.<seq>.<date>.<commits>.<run>)
         id: meta
         shell: bash
         env:
@@ -128,43 +130,36 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, re, pathlib
+          import datetime, os, subprocess
 
-          gradle_path = pathlib.Path("app/build.gradle.kts")
-          text = gradle_path.read_text(encoding="utf-8")
-
-          m_name = re.search(r'versionName\s*=\s*"([^"]+)"', text)
-          m_code = re.search(r'versionCode\s*=\s*(\d+)', text)
-          base_vname = m_name.group(1) if m_name else "2.1.1"
-          base_vcode = int(m_code.group(1)) if m_code else 4
+          base_vcode_floor = 106
           run_num = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          final_vcode = base_vcode_floor + run_num
+          build_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d")
+          try:
+              commit_count = int(subprocess.check_output(["git", "rev-list", "--count", "HEAD"], text=True).strip())
+          except Exception:
+              commit_count = 0
+
           override = os.environ.get("INPUT_VERSION_OVERRIDE", "").strip()
           github_ref = os.environ.get("GITHUB_REF", "")
 
           if override:
               final_vname = override.lstrip("vV")
-              final_vcode = base_vcode + run_num
-              tag = f"v{final_vname}"
           elif github_ref.startswith("refs/tags/v"):
-              tag = github_ref[len("refs/tags/"):]
-              final_vname = tag.lstrip("vV")
-              final_vcode = base_vcode + run_num
+              final_vname = github_ref[len("refs/tags/"):].lstrip("vV")
           else:
-              final_vname = f"{base_vname}.{run_num}"
-              final_vcode = base_vcode + run_num
-              tag = f"v{final_vname}"
+              final_vname = f"1.{final_vcode}.{build_date}.{commit_count}.{run_num}.0-release"
 
-          patched = re.sub(r'versionCode\s*=\s*\d+', f'versionCode = {final_vcode}', text, count=1)
-          patched = re.sub(r'versionName\s*=\s*"[^"]+"', f'versionName = "{final_vname}"', patched, count=1)
-          gradle_path.write_text(patched, encoding="utf-8")
+          tag = f"v{final_vname}"
 
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               f.write(f"version_name={final_vname}\n")
               f.write(f"version_code={final_vcode}\n")
               f.write(f"tag={tag}\n")
-              f.write(f"apk_filename=OneCraft-{tag}.apk\n")
+              f.write(f"apk_filename=OneCraft-{final_vname}.apk\n")
 
-          print(f"Building OneCraft {final_vname} (versionCode={final_vcode}, tag={tag})")
+          print(f"Building OneCraft v{final_vname} (versionCode={final_vcode}, commits={commit_count}, run={run_num})")
           PY
 
       - name: Setup Rust, Test Workspace & Build Native Core (libonecraft_core.so)
@@ -188,7 +183,10 @@ jobs:
           command -v xdelta3
 
       - name: Build OneCraft Per-ABI APKs
-        run: gradle :app:assembleDebug --no-daemon --stacktrace
+        run: >
+          gradle :app:assembleDebug --no-daemon --stacktrace
+          -PversionCode=${{ steps.meta.outputs.version_code }}
+          -PversionName=${{ steps.meta.outputs.version_name }}
 
       - name: Generate Delta Patch & Package OTA Release Assets
         shell: bash
@@ -213,9 +211,9 @@ jobs:
             ARM64_SRC="$UNIV_SRC"
           fi
 
-          ARM64_NAME="OneCraft-${META_TAG}-arm64-v8a.apk"
-          ARMV7_NAME="OneCraft-${META_TAG}-armeabi-v7a.apk"
-          UNIV_NAME="OneCraft-${META_TAG}-universal.apk"
+          ARM64_NAME="OneCraft-${META_VERSION_NAME}-arm64-v8a.apk"
+          ARMV7_NAME="OneCraft-${META_VERSION_NAME}-armeabi-v7a.apk"
+          UNIV_NAME="universal.apk"
           cp "$ARM64_SRC" "release_assets/${ARM64_NAME}"
           if [ -f "$ARMV7_SRC" ]; then
             cp "$ARMV7_SRC" "release_assets/${ARMV7_NAME}"
@@ -235,8 +233,8 @@ jobs:
           sha_short = os.environ.get("GITHUB_SHA", "")[:7]
           token = os.environ.get("GITHUB_TOKEN", "")
 
-          arm64_name = f"OneCraft-{tag}-arm64-v8a.apk"
-          univ_name = f"OneCraft-{tag}-universal.apk"
+          arm64_name = f"OneCraft-{version_name}-arm64-v8a.apk"
+          univ_name = "universal.apk"
           arm64_path = pathlib.Path("release_assets") / arm64_name
           univ_path = pathlib.Path("release_assets") / univ_name
           patch_name = "update-arm64.patch"
@@ -320,8 +318,10 @@ jobs:
                       if patch_path.exists():
                           patch_path.unlink()
                       base_version_code = 0
+              else:
+                  print("No previous release with an APK found — skipping xdelta3 patch generation cleanly.")
           except Exception as exc:
-              print(f"Skipping delta patch generation: {exc}")
+              print(f"Skipping delta patch generation cleanly: {exc}")
               if patch_path.exists():
                   patch_path.unlink()
               base_version_code = 0
@@ -379,13 +379,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: OneCraft ${{ steps.meta.outputs.tag }}
+          name: OneCraft v${{ steps.meta.outputs.version_name }}
           generate_release_notes: true
+          make_latest: ${{ inputs.prerelease != true && 'true' || 'false' }}
           body: |
             Automated OneCraft delta-patched OTA release for [`${{ github.repository }}`](https://github.com/${{ github.repository }}).
             - **Version:** `${{ steps.meta.outputs.version_name }}` (`versionCode: ${{ steps.meta.outputs.version_code }}`)
             - **Commit:** `${{ github.sha }}`
-            - **OTA Delta:** Includes `arm64-v8a` APK, `xdelta3` VCDIFF patch (`update-arm64.patch`) when a prior release exists, and `update_manifest.json` (`patches[]` with `fromBaseSha256` & `patchSha256`).
+            - **OTA Delta:** Includes `OneCraft-${{ steps.meta.outputs.version_name }}-arm64-v8a.apk`, `universal.apk`, `version.json`, `update_manifest.json`, and `update-arm64.patch` when a prior release exists.
             - Install directly or update inside **OneCraft → Settings → Updates**.
           prerelease: ${{ inputs.prerelease == true }}
           files: |

@@ -129,7 +129,7 @@ internal val SETTINGS_CATEGORIES = listOf(
         ),
     ),
     SettingsCategory(
-        "backup", "Backup", "Export & restore your OneCraft data", AppIcons.History,
+        "backup", "Backup", "Local JSON & M3U export and restore", AppIcons.History,
         listOf(
             "Backup" to listOf("Export data", "Import data"),
         ),

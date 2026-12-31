@@ -20,6 +20,9 @@ import com.tanmaydatta.onecraft.playback.OneCraftMediaSessionService
 object OneCraftWidgetActions {
     const val EXTRA_DEEP_LINK_TOOL = "com.tanmaydatta.onecraft.extra.DEEP_LINK_TOOL"
     const val TOOL_NOW_PLAYING = "now_playing"
+    const val TOOL_RADIO = "radio"
+    const val TOOL_SEARCH = "search"
+    const val TOOL_DRIVING_MODE = "driving_mode"
     const val TOOL_DOWNLOAD = "download"
     const val TOOL_SCAN = "scan_doc"
     const val TOOL_PDF = "pdf"

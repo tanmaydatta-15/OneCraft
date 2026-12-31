@@ -71,6 +71,19 @@ class OneCraftMediaSessionService : MediaSessionService() {
             return true
         }
 
+        fun currentAudioSessionId(): Int =
+            runCatching { activeServiceRef?.get()?.exoPlayer?.audioSessionId ?: C.AUDIO_SESSION_ID_UNSET }
+                .getOrDefault(C.AUDIO_SESSION_ID_UNSET)
+
+        fun isActivelyPlaying(): Boolean =
+            runCatching { activeServiceRef?.get()?.exoPlayer?.isPlaying == true }.getOrDefault(false)
+
+        fun toggleMute(): Boolean {
+            val player = activeServiceRef?.get()?.exoPlayer ?: return false
+            player.volume = if (player.volume > 0f) 0f else 1f
+            return player.volume == 0f
+        }
+
         fun isUsbDacConnected(context: Context): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return false
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false

@@ -105,7 +105,7 @@ fun BarIcon(
     tint: Color = pdfColors.icon,
     selected: Boolean = false,
     enabled: Boolean = true,
-    size: Dp = 46.dp,
+    size: Dp = 48.dp,
     iconSize: Dp = 24.dp,
 ) {
     Box(

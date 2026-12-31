@@ -2687,7 +2687,18 @@ class AppViewModel(app: Application, private val saved: SavedStateHandle) : Andr
     }
 
     fun recentRows(): List<com.tanmaydatta.onecraft.pdfcraft.ui.home.FileRow> = recentList.map { r ->
-        com.tanmaydatta.onecraft.pdfcraft.ui.home.FileRow(r.uri, r.name, thumbPathFor(r.uri), locationOf(r.uri), r.opened, r.size, r.starred) { open(Uri.parse(r.uri)) }
+        val progress = if (r.pages > 0 && r.lastPage > 0) "p. ${r.lastPage + 1}/${r.pages}" else null
+        com.tanmaydatta.onecraft.pdfcraft.ui.home.FileRow(
+            key = r.uri,
+            name = r.name,
+            thumbPath = thumbPathFor(r.uri),
+            location = locationOf(r.uri),
+            date = r.opened,
+            size = r.size,
+            starred = r.starred,
+            pageProgress = progress,
+            bookmarkCount = bookmarkStore.list(r.uri).size,
+        ) { open(Uri.parse(r.uri)) }
     }
 
     fun starredRows(): List<com.tanmaydatta.onecraft.pdfcraft.ui.home.FileRow> = recentRows().filter { it.starred }.let { l ->

@@ -85,6 +85,16 @@ fun PdfReaderScreen(
         }
     }
 
+    LaunchedEffect(vm, context) {
+        for (intent in vm.intents) {
+            runCatching {
+                context.startActivity(intent)
+            }.onFailure {
+                vm.tell(context.getString(com.tanmaydatta.onecraft.R.string.main_error_no_app))
+            }
+        }
+    }
+
     val atRoot = vm.document == null && vm.toolScreen == null && vm.signaturePad == null &&
         vm.certSign == null && !vm.idCreate && !vm.settingsOpen && !vm.showLicences
     BackHandler(enabled = atRoot) {

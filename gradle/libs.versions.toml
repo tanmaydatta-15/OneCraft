@@ -26,7 +26,6 @@ kotlinxCoroutinesCore = "1.10.2"
 datastorePreferences = "1.1.7"
 robolectric = "4.16.1"
 secretsGradlePlugin = "2.0.1"
-googleServices = "4.5.0"
 newpipeExtractor = "v0.27.1"
 okhttp = "4.12.0"
 # Disabled: com.arthenica:ffmpeg-kit causes UnsatisfiedLinkError (av_log_default_callback) on Android
@@ -90,4 +89,3 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "googleDevtoolsKsp" }
 secrets = { id = "com.google.android.libraries.mapsplatform.secrets-gradle-plugin", version.ref = "secretsGradlePlugin" }
-google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }

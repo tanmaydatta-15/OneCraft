@@ -1,12 +1,27 @@
-import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.secrets)
-  alias(libs.plugins.google.services)
 }
+
+val resolvedVersionCode = (findProperty("versionCode") as String?)?.trim()?.toIntOrNull()
+  ?.coerceAtLeast(107)
+  ?: System.getenv("VERSION_CODE")?.trim()?.toIntOrNull()?.coerceAtLeast(107)
+  ?: 107
+
+val defaultBuildDate: String = SimpleDateFormat("yyyyMMdd", Locale.US).apply {
+  timeZone = TimeZone.getTimeZone("UTC")
+}.format(Date())
+
+val resolvedVersionName = (findProperty("versionName") as String?)?.trim()?.takeIf { it.isNotEmpty() }
+  ?: System.getenv("VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+  ?: "1.$resolvedVersionCode.$defaultBuildDate.0.0.0-local"
 
 android {
   namespace = "com.tanmaydatta.onecraft"
@@ -16,8 +31,8 @@ android {
     applicationId = "com.tanmaydatta.onecraft"
     minSdk = 24
     targetSdk = 36
-    versionCode = 23
-    versionName = "3.0.0"
+    versionCode = resolvedVersionCode
+    versionName = resolvedVersionName
     buildConfigField("long", "BUILD_TIMESTAMP_MS", "${System.currentTimeMillis()}L")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -113,8 +128,6 @@ secrets {
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
 }
-
-googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 tasks.register<Delete>("cleanStaleRootApk") {
   delete(rootProject.layout.projectDirectory.file("app-debug.apk"))

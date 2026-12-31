@@ -95,6 +95,8 @@ data class FileRow(
     val date: Long,
     val size: Long,
     val starred: Boolean,
+    val pageProgress: String? = null,
+    val bookmarkCount: Int = 0,
     val open: () -> Unit,
 )
 
@@ -394,12 +396,31 @@ fun FileListRow(vm: AppViewModel, r: FileRow, recent: Boolean = false) {
                 // where it is, then type, date and size: "PDF  •  Yesterday  •  2.3 MB"
                 Icon(LucideIcons.Smartphone, stringResource(R.string.home_stored_on, r.location), tint = c.textTertiary, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(listOfNotNull("PDF", whenLabel(r.date), r.size.takeIf { it > 0 }?.let { formatSize(it) }).joinToString("  •  "), color = c.textTertiary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(
+                    listOfNotNull(
+                        "PDF",
+                        r.pageProgress,
+                        r.bookmarkCount.takeIf { it > 0 }?.let { "$it saved" },
+                        whenLabel(r.date),
+                        r.size.takeIf { it > 0 }?.let { formatSize(it) },
+                    ).joinToString("  •  "),
+                    color = c.textTertiary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         if (selecting) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { SelectBox(ticked) }
         } else {
+            BarIcon(
+                icon = LucideIcons.Share2,
+                description = "Share ${r.name}",
+                onClick = { vm.shareFile(r) },
+                iconSize = 20.dp,
+            )
             BarIcon(LucideIcons.EllipsisVertical, stringResource(R.string.home_more_options_for, r.name), { vm.fileSheet = r to recent })
         }
     }

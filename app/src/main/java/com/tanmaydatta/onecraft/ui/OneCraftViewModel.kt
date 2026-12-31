@@ -227,6 +227,9 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
+    val unfilteredTracks: StateFlow<List<MediaTrack>> = repository.allTracks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     val allTracks: StateFlow<List<MediaTrack>> = combine(
         repository.allTracks,
         preferences.settings.map { it.excludedFolders to it.folderWhitelistMode }.distinctUntilChanged()
@@ -444,6 +447,26 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             allTracks.collect { tracks ->
                 com.tanmaydatta.onecraft.data.download.Downloads.syncFromTracks(tracks)
+            }
+        }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) { playbackController.readSavedSession() }
+            if (saved != null) {
+                val tracks = allTracks.first { it.isNotEmpty() }
+                if (playbackController.uiState.value.currentTrack == null) {
+                    val byId = tracks.associateBy { it.id }
+                    val restoredQueue = saved.trackIds.mapNotNull { byId[it] }
+                    if (restoredQueue.isNotEmpty()) {
+                        val restoredIdx = restoredQueue.indexOfFirst { it.id == saved.currentTrackId }
+                            .takeIf { it >= 0 }
+                            ?: saved.currentIndex.coerceIn(0, restoredQueue.lastIndex)
+                        playbackController.restoreQueuePaused(
+                            tracks = restoredQueue,
+                            startIndex = restoredIdx,
+                            positionMs = saved.positionMs,
+                        )
+                    }
+                }
             }
         }
         viewModelScope.launch(Dispatchers.IO) {
@@ -834,11 +857,32 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         setPlayerExpanded(true)
     }
 
+    private val _pendingTabDeepLink = MutableStateFlow<String?>(null)
+    val pendingTabDeepLink: StateFlow<String?> = _pendingTabDeepLink.asStateFlow()
+
+    fun consumePendingTabDeepLink() {
+        _pendingTabDeepLink.value = null
+    }
+
+    private val _pendingDrivingModeToggle = MutableStateFlow(false)
+    val pendingDrivingModeToggle: StateFlow<Boolean> = _pendingDrivingModeToggle.asStateFlow()
+
+    fun requestToggleDrivingMode() {
+        _pendingDrivingModeToggle.value = true
+    }
+
+    fun consumeDrivingModeToggle() {
+        _pendingDrivingModeToggle.value = false
+    }
+
     fun handleWidgetDeepLink(tool: String) {
         when (tool) {
             OneCraftWidgetActions.TOOL_NOW_PLAYING -> {
                 if (hasActiveTrack.value) setPlayerExpanded(true)
             }
+            OneCraftWidgetActions.TOOL_RADIO -> _pendingTabDeepLink.value = OneCraftWidgetActions.TOOL_RADIO
+            OneCraftWidgetActions.TOOL_SEARCH -> _pendingTabDeepLink.value = OneCraftWidgetActions.TOOL_SEARCH
+            OneCraftWidgetActions.TOOL_DRIVING_MODE -> _pendingDrivingModeToggle.value = true
             OneCraftWidgetActions.TOOL_DOWNLOAD -> openDownloadSheet("")
             OneCraftWidgetActions.TOOL_SCAN -> triggerDocumentScan()
             OneCraftWidgetActions.TOOL_PDF -> openCraftStudio(CraftStudioTool.PDF_CRAFT)
@@ -1454,10 +1498,6 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
 
     fun setPinnedStudioTools(toolIds: List<String>) {
         viewModelScope.launch { preferences.setPinnedStudioTools(toolIds) }
-    }
-
-    fun setFolderWhitelistMode(enabled: Boolean) {
-        viewModelScope.launch { preferences.setFolderWhitelistMode(enabled) }
     }
 
     fun setShowTotalDuration(v: Boolean) {
@@ -2982,6 +3022,23 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             showStatus(
                 if (folderPath in updated) "Excluded folder: $folderPath"
                 else "Included folder: $folderPath"
+            )
+        }
+    }
+
+    fun setExcludedFolders(folders: Set<String>) {
+        viewModelScope.launch {
+            preferences.setExcludedFolders(folders)
+            showStatus("Updated scan filter (${folders.size} folders)")
+        }
+    }
+
+    fun setFolderWhitelistMode(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setFolderWhitelistMode(enabled)
+            showStatus(
+                if (enabled) "Scan mode: Allowlist (selected folders only)"
+                else "Scan mode: Exclude selected folders"
             )
         }
     }

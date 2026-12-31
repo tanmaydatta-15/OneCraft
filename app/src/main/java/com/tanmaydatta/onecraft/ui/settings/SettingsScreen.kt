@@ -1024,7 +1024,13 @@ private fun settingsSections(
                         icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.AutoAwesome),
                     )
                 } else null,
-                Entry("Crossfade", "fade blend transition overlap") {
+                Entry("Crossfade", "fade blend transition overlap preview") {
+                    var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                    var previewFraction by remember { mutableFloatStateOf(0f) }
+                    var previewLabel by remember { mutableStateOf<String?>(null) }
+                    androidx.compose.runtime.DisposableEffect(Unit) {
+                        onDispose { previewJob?.cancel() }
+                    }
                     SettingRow(
                         "Crossfade",
                         summary = when {
@@ -1035,12 +1041,67 @@ private fun settingsSections(
                         enabled = !pb.automix,
                         disabledReason = "Automix is choosing how long each blend lasts",
                         below = {
-                            Slider(
-                                value = pb.crossfadeSeconds.toFloat(),
-                                onValueChange = { v -> AppSettings.updatePlayback { it.copy(crossfadeSeconds = v.toInt()) } },
-                                valueRange = 0f..12f,
-                                steps = 11,
-                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Slider(
+                                    value = pb.crossfadeSeconds.toFloat(),
+                                    onValueChange = { v -> AppSettings.updatePlayback { it.copy(crossfadeSeconds = v.toInt()) } },
+                                    valueRange = 0f..12f,
+                                    steps = 11,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = {
+                                            if (previewJob != null) {
+                                                previewJob?.cancel()
+                                                previewJob = null
+                                                previewFraction = 0f
+                                                previewLabel = null
+                                            } else {
+                                                previewFraction = 0f
+                                                previewLabel = "Starting preview…"
+                                                previewJob = scope.launch {
+                                                    try {
+                                                        com.tanmaydatta.onecraft.audio.CrossfadePreviewPlayer.playPreview(
+                                                            crossfadeSeconds = pb.crossfadeSeconds,
+                                                            onProgress = { frac, label ->
+                                                                previewFraction = frac
+                                                                previewLabel = label
+                                                            },
+                                                        )
+                                                    } finally {
+                                                        previewJob = null
+                                                        previewFraction = 0f
+                                                        previewLabel = null
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                    ) {
+                                        Text(if (previewJob != null) "Stop preview" else "Preview crossfade")
+                                    }
+                                    previewLabel?.let { label ->
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                            androidx.compose.material3.LinearProgressIndicator(
+                                                progress = { previewFraction },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         },
                     )
                 },

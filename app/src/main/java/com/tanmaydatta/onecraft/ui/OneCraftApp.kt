@@ -222,6 +222,7 @@ fun OneCraftApp(
     val notePages by viewModel.notePages.collectAsStateWithLifecycle()
     val noteStickies by viewModel.noteStickies.collectAsStateWithLifecycle()
     val sharedDownloaderUrl by viewModel.sharedDownloaderUrl.collectAsStateWithLifecycle()
+    val pendingTabDeepLink by viewModel.pendingTabDeepLink.collectAsStateWithLifecycle()
 
     val activeDownloadsCount = remember(downloads) {
         downloads.count { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED }
@@ -234,6 +235,18 @@ fun OneCraftApp(
             currentTab = OneCraftTab.DOWNLOADER
         }
     }
+    LaunchedEffect(pendingTabDeepLink) {
+        when (pendingTabDeepLink) {
+            com.tanmaydatta.onecraft.widget.OneCraftWidgetActions.TOOL_RADIO -> {
+                currentTab = OneCraftTab.RADIO
+                viewModel.consumePendingTabDeepLink()
+            }
+            com.tanmaydatta.onecraft.widget.OneCraftWidgetActions.TOOL_SEARCH -> {
+                currentTab = OneCraftTab.SEARCH
+                viewModel.consumePendingTabDeepLink()
+            }
+        }
+    }
     var showDockFolderSheet by remember { mutableStateOf(false) }
     var showLocalLibraryScreen by rememberSaveable { mutableStateOf(false) }
     var showLikedLibraryScreen by rememberSaveable { mutableStateOf(false) }
@@ -244,6 +257,16 @@ fun OneCraftApp(
     var showBackupRestoreSheet by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showMaintenanceSheet by remember { mutableStateOf(false) }
+    var showDrivingMode by rememberSaveable { mutableStateOf(false) }
+    var showRingtoneTrimmer by remember { mutableStateOf(false) }
+    var showVoiceMemoSheet by remember { mutableStateOf(false) }
+    val pendingDrivingModeToggle by viewModel.pendingDrivingModeToggle.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingDrivingModeToggle) {
+        if (pendingDrivingModeToggle) {
+            showDrivingMode = !showDrivingMode
+            viewModel.consumeDrivingModeToggle()
+        }
+    }
     var activeSmartPlaylist by remember { mutableStateOf<com.tanmaydatta.onecraft.ui.music.SmartPlaylistItem?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     var startupCrashLog by remember { mutableStateOf<String?>(null) }
@@ -670,6 +693,7 @@ fun OneCraftApp(
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
                                             onOpenSleepTimer = { showSleepTimerDialog = true },
+                                            onOpenDrivingMode = { showDrivingMode = true },
                                         )
                                     }
 
@@ -707,6 +731,9 @@ fun OneCraftApp(
                                                 viewModel.refreshCacheSizes()
                                                 showMaintenanceSheet = true
                                             },
+                                            onOpenDrivingMode = { showDrivingMode = true },
+                                            onOpenRingtoneTrimmer = { showRingtoneTrimmer = true },
+                                            onOpenVoiceMemo = { showVoiceMemoSheet = true },
                                             onOpenSmartPlaylist = { sp -> activeSmartPlaylist = sp },
                                             onPlayTracks = viewModel::playTrack,
                                             playlistCoverVersion = playlistCoverVersion,
@@ -803,14 +830,19 @@ fun OneCraftApp(
                 enter = slideInVertically(initialOffsetY = { it }),
                 exit = slideOutVertically(targetOffsetY = { it })
             ) {
+                val unfilteredTracks by viewModel.unfilteredTracks.collectAsStateWithLifecycle()
                 FoldersScreen(
-                    tracks = tracks,
+                    tracks = unfilteredTracks,
                     currentTrackId = currentTrackId,
                     onPlayTrack = viewModel::playTrack,
                     onPlayNext = viewModel::playNextInQueue,
                     onToggleLike = viewModel::toggleLike,
                     onAddToPlaylist = viewModel::openPlaylistPickerForTrack,
                     onShowSongInfo = viewModel::openSongInfo,
+                    excludedFolders = settings.excludedFolders,
+                    folderWhitelistMode = settings.folderWhitelistMode,
+                    onSetExcludedFolders = viewModel::setExcludedFolders,
+                    onToggleFolderWhitelistMode = viewModel::setFolderWhitelistMode,
                     onBack = { viewModel.openFolders(false) }
                 )
             }
@@ -1541,6 +1573,35 @@ fun OneCraftApp(
                     onClearLyricsCache = viewModel::clearLyricsCache,
                     onClearTempFiles = viewModel::clearTempStudioFiles,
                     onDismiss = { showMaintenanceSheet = false },
+                )
+            }
+
+            if (showDrivingMode) {
+                val drivingPlayback by viewModel.playbackState.collectAsStateWithLifecycle()
+                com.tanmaydatta.onecraft.ui.player.DrivingModeScreen(
+                    playbackState = drivingPlayback,
+                    onTogglePlayPause = { viewModel.playbackController.togglePlayPause() },
+                    onSkipPrevious = { viewModel.playbackController.skipPrevious() },
+                    onSkipNext = { viewModel.playbackController.skipNext() },
+                    onToggleLike = viewModel::toggleLike,
+                    onToggleShuffle = { viewModel.playbackController.toggleShuffle() },
+                    onDismiss = { showDrivingMode = false },
+                )
+            }
+
+            if (showRingtoneTrimmer) {
+                val activeTrackForTrim = viewModel.playbackState.collectAsStateWithLifecycle().value.currentTrack
+                com.tanmaydatta.onecraft.ui.music.RingtoneTrimmerSheet(
+                    tracks = tracks,
+                    initialTrack = activeTrackForTrim,
+                    onDismiss = { showRingtoneTrimmer = false },
+                )
+            }
+
+            if (showVoiceMemoSheet) {
+                com.tanmaydatta.onecraft.ui.music.VoiceMemoRecorderSheet(
+                    onShowMessage = viewModel::showStatus,
+                    onDismiss = { showVoiceMemoSheet = false },
                 )
             }
 

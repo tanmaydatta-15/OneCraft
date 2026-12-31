@@ -47,8 +47,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -422,9 +425,50 @@ fun RoomPlaylistDetailScreen(
         } else {
             itemsIndexed(playlist.tracks, key = { idx, t -> "pl_${playlist.id}_${t.id}_$idx" }) { idx, track ->
                 var menuExpanded by remember { mutableStateOf(false) }
+                val swipeState = rememberSwipeToDismissBoxState(
+                    confirmValueChange = { value ->
+                        if (value == SwipeToDismissBoxValue.StartToEnd) {
+                            haptics.tick()
+                            onPlayNext(track)
+                        }
+                        false
+                    }
+                )
+                SwipeToDismissBox(
+                    state = swipeState,
+                    enableDismissFromStartToEnd = true,
+                    enableDismissFromEndToStart = false,
+                    backgroundContent = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(VoxPalette.CardHigh)
+                                .padding(horizontal = 20.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlaylistPlay,
+                                    contentDescription = "Play next",
+                                    tint = VoxPalette.Accent,
+                                )
+                                Text(
+                                    text = "Play next",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = VoxPalette.Accent,
+                                )
+                            }
+                        }
+                    },
+                ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(VoxPalette.Bg)
                         .clickable {
                             haptics.tick()
                             onPlayTrack(track, playlist.tracks)
@@ -508,6 +552,7 @@ fun RoomPlaylistDetailScreen(
                             )
                         }
                     }
+                }
                 }
                 if (idx < playlist.tracks.lastIndex) {
                     HorizontalDivider(
