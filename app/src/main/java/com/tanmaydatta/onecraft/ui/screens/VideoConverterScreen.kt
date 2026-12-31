@@ -534,26 +534,116 @@ fun VideoConverterScreen(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            // Dense power-user Source vs Output comparison table
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.72f),
+                                border = BorderStroke(0.6.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                EstimateMetricColumn(
-                                    label = "Output",
-                                    value = "${liveEstimate.targetWidth}×${liveEstimate.targetHeight}"
-                                )
-                                EstimateMetricColumn(
-                                    label = "Format",
-                                    value = "${liveEstimate.normalizedContainer.uppercase()} • ${liveEstimate.normalizedCodec.uppercase()}"
-                                )
-                                EstimateMetricColumn(
-                                    label = "Est. Size",
-                                    value = if (liveEstimate.estimatedBytes > 0L) formatBytes(liveEstimate.estimatedBytes) else "Auto"
-                                )
-                                EstimateMetricColumn(
-                                    label = "Duration",
-                                    value = formatMsShort(liveEstimate.effectiveDurationMs)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("SPEC", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                        Text("SOURCE", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1.1f))
+                                        Text("OUTPUT", style = MaterialTheme.typography.labelSmall, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1.1f))
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Res", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                        Text(
+                                            if ((inspectedMetrics?.width ?: 0) > 0) "${inspectedMetrics?.width}×${inspectedMetrics?.height}" else "—",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp),
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                        Text(
+                                            "${liveEstimate.targetWidth}×${liveEstimate.targetHeight}",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Fmt", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                        Text(
+                                            inspectedMetrics?.displayName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "—" } ?: "—",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                        Text(
+                                            "${liveEstimate.normalizedContainer.uppercase()}/${liveEstimate.normalizedCodec.uppercase()}",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Size", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                        Text(
+                                            inspectedMetrics?.sizeBytes?.takeIf { it > 0L }?.let(::formatBytes) ?: "—",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp),
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                        Text(
+                                            if (liveEstimate.estimatedBytes > 0L) formatBytes(liveEstimate.estimatedBytes) else "Auto",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                    }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("Time", style = MaterialTheme.typography.labelSmall, fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(0.9f))
+                                        Text(
+                                            if (sourceDurationMs > 0L) formatMsShort(sourceDurationMs) else "—",
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp),
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                        Text(
+                                            formatMsShort(liveEstimate.effectiveDurationMs),
+                                            style = TabularMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold),
+                                            modifier = Modifier.weight(1.1f)
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Target file size quick chips (auto-compute bitrate from trimmed duration)
+                            if (liveEstimate.effectiveDurationMs > 1_000L && !remuxOnly) {
+                                val durationSec = (liveEstimate.effectiveDurationMs / 1000.0).coerceAtLeast(1.0)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "TARGET:",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    listOf(10, 25, 50, 100).forEach { targetMb ->
+                                        val audioReserveMbps = if (stripAudio) 0.0 else 0.128
+                                        val neededMbps = (((targetMb * 8.0) / durationSec) - audioReserveMbps)
+                                            .toFloat()
+                                            .coerceIn(0.6f, 16f)
+                                        val isActive = kotlin.math.abs(bitrateMbps - neededMbps) < 0.08f
+                                        FilterChip(
+                                            selected = isActive,
+                                            onClick = { bitrateMbps = neededMbps },
+                                            label = {
+                                                Text(
+                                                    "${targetMb}MB",
+                                                    style = TabularMonoTextStyle.copy(fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .testTag("video_target_size_${targetMb}mb")
+                                        )
+                                    }
+                                }
                             }
 
                             liveEstimate.warnings.forEach { warn ->

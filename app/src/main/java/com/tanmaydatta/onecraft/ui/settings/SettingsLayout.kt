@@ -125,7 +125,7 @@ internal val SETTINGS_CATEGORIES = listOf(
             "Smart downloads" to listOf("Smart downloads", "Keep today's mixes offline", "Smart download limit", "Smart download battery"),
             "Music on this phone" to listOf("Local music folder", "Filter non-music audio"),
             "Space used" to listOf("Storage analytics", "Song cache limit", "Clear song cache", "Cache playlists", "Clear playlist cache", "Clear image cache", "Delete downloaded updates"),
-            "Security" to listOf("App Lock"),
+            "Security" to listOf("App Lock", "App Lock auto-lock", "Block screenshots"),
         ),
     ),
     SettingsCategory(

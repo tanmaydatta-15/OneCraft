@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -78,9 +79,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -90,6 +95,8 @@ import com.tanmaydatta.onecraft.docs.PdfSignRequest
 import com.tanmaydatta.onecraft.docs.PdfSignatureDetail
 import com.tanmaydatta.onecraft.docs.PdfSignatureInspectionResult
 import com.tanmaydatta.onecraft.docs.PdfSignatureTrustStatus
+import com.tanmaydatta.onecraft.docs.SavedSignatureEntry
+import com.tanmaydatta.onecraft.docs.SavedSignatureStore
 import com.tanmaydatta.onecraft.docs.SignatureAppearanceMode
 import com.tanmaydatta.onecraft.docs.StoredDigitalId
 import com.tanmaydatta.onecraft.docs.TrustedCertEntry
@@ -541,6 +548,7 @@ fun PdfSignDocumentDialog(
     onImportDigitalId: (uri: Uri, password: String) -> Unit,
     onExecuteSign: (PdfSignRequest) -> Unit
 ) {
+    val context = LocalContext.current
     var appearanceMode by remember { mutableStateOf(SignatureAppearanceMode.TYPED) }
     var selectedId by remember(digitalIds) { mutableStateOf(digitalIds.firstOrNull()) }
     var idPassword by remember { mutableStateOf("") }
@@ -553,6 +561,10 @@ fun PdfSignDocumentDialog(
 
     val drawnStrokes = remember { mutableStateListOf<List<Pair<Float, Float>>>() }
     var activeStroke by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+
+    var savedSignatures by remember(context) { mutableStateOf(SavedSignatureStore.load(context)) }
+    var showSaveSigForm by remember { mutableStateOf(false) }
+    var saveSigLabel by remember { mutableStateOf("") }
 
     var showCreateIdForm by remember { mutableStateOf(digitalIds.isEmpty()) }
     var newIdName by remember { mutableStateOf("") }
@@ -701,6 +713,108 @@ fun PdfSignDocumentDialog(
 
                 HorizontalDivider()
 
+                // Saved Signatures horizontal strip
+                if (savedSignatures.isNotEmpty()) {
+                    Text("Saved Signatures", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pdf_saved_signatures_strip")
+                    ) {
+                        items(savedSignatures, key = { it.id }) { entry ->
+                            Surface(
+                                onClick = {
+                                    appearanceMode = entry.mode
+                                    if (entry.mode == SignatureAppearanceMode.DRAWN) {
+                                        drawnStrokes.clear()
+                                        drawnStrokes.addAll(entry.strokes)
+                                        activeStroke = emptyList()
+                                    } else if (entry.mode == SignatureAppearanceMode.TYPED) {
+                                        signerName = entry.typedText
+                                    }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .width(156.dp)
+                                    .testTag("pdf_saved_sig_${entry.id}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = entry.label,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                savedSignatures = SavedSignatureStore.delete(context, entry.id)
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Delete saved signature",
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color.White),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (entry.mode == SignatureAppearanceMode.DRAWN && entry.strokes.isNotEmpty()) {
+                                            Canvas(modifier = Modifier.fillMaxWidth().height(34.dp).padding(3.dp)) {
+                                                entry.strokes.forEach { pts ->
+                                                    if (pts.size >= 2) {
+                                                        val path = Path()
+                                                        path.moveTo(pts.first().first * size.width, pts.first().second * size.height)
+                                                        pts.drop(1).forEach { (nx, ny) ->
+                                                            path.lineTo(nx * size.width, ny * size.height)
+                                                        }
+                                                        drawPath(
+                                                            path,
+                                                            Color(0xFF0F172A),
+                                                            style = Stroke(2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Text(
+                                                text = entry.typedText.ifBlank { entry.label },
+                                                color = Color(0xFF0F172A),
+                                                fontSize = 11.sp,
+                                                fontStyle = FontStyle.Italic,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Appearance Mode (Type / Draw / Image)
                 Text("Signature Appearance", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -779,6 +893,54 @@ fun PdfSignDocumentDialog(
                             Icon(Icons.Rounded.Image, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(if (imageUri != null) "Signature image selected ✓" else "Choose signature image")
+                        }
+                    }
+                }
+
+                val canSavePreset = (appearanceMode == SignatureAppearanceMode.DRAWN && drawnStrokes.isNotEmpty()) ||
+                    (appearanceMode == SignatureAppearanceMode.TYPED && signerName.isNotBlank())
+                if (canSavePreset) {
+                    if (showSaveSigForm) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedTextField(
+                                value = saveSigLabel,
+                                onValueChange = { saveSigLabel = it },
+                                label = { Text("Preset name") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("pdf_save_sig_label_input")
+                            )
+                            Button(
+                                onClick = {
+                                    val fallback = if (appearanceMode == SignatureAppearanceMode.TYPED) signerName.trim() else "Drawn #${savedSignatures.size + 1}"
+                                    val entry = SavedSignatureEntry(
+                                        label = saveSigLabel.trim().ifBlank { fallback },
+                                        mode = appearanceMode,
+                                        typedText = if (appearanceMode == SignatureAppearanceMode.TYPED) signerName.trim() else "",
+                                        strokes = if (appearanceMode == SignatureAppearanceMode.DRAWN) drawnStrokes.toList() else emptyList()
+                                    )
+                                    savedSignatures = SavedSignatureStore.save(context, entry)
+                                    saveSigLabel = ""
+                                    showSaveSigForm = false
+                                },
+                                modifier = Modifier.testTag("pdf_save_sig_confirm_btn")
+                            ) {
+                                Text("Save")
+                            }
+                        }
+                    } else {
+                        TextButton(
+                            onClick = { showSaveSigForm = true },
+                            modifier = Modifier.testTag("pdf_save_sig_toggle_btn")
+                        ) {
+                            Icon(Icons.Rounded.BookmarkAdd, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save signature preset for reuse", fontSize = 12.sp)
                         }
                     }
                 }

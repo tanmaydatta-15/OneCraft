@@ -46,6 +46,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -208,6 +209,8 @@ import com.tanmaydatta.onecraft.ui.component.formatDuration
 import com.tanmaydatta.onecraft.ui.component.rememberSizedImageRequest
 import com.tanmaydatta.onecraft.ui.component.rememberVideoFrameImageRequest
 import com.tanmaydatta.onecraft.ui.screens.VideoAspectRatioMode
+import com.tanmaydatta.onecraft.ui.screens.computeHorizontalSeekTargetMs
+import com.tanmaydatta.onecraft.ui.screens.formatSeekDeltaMs
 import com.tanmaydatta.onecraft.ui.screens.VideoChapterItem
 import com.tanmaydatta.onecraft.ui.theme.LocalOneCraftPalette
 import com.tanmaydatta.onecraft.ui.theme.contrastInkFor
@@ -391,6 +394,10 @@ fun OpenTuneVideoPlayerView(
     var activeGestureHudType by remember { mutableStateOf<GestureAdjustType?>(null) }
     var activeGestureHudFraction by remember { mutableFloatStateOf(0.5f) }
     var gestureHudDismissTick by remember { mutableIntStateOf(0) }
+    var isHorizontalSeeking by remember { mutableStateOf(false) }
+    var horizontalSeekStartMs by remember { mutableLongStateOf(0L) }
+    var horizontalSeekTargetMs by remember { mutableLongStateOf(0L) }
+    var horizontalSeekDragPx by remember { mutableFloatStateOf(0f) }
 
     var playerTracksVersion by remember { mutableIntStateOf(0) }
     var videoHeightPx by remember { mutableIntStateOf(0) }
@@ -893,8 +900,75 @@ fun OpenTuneVideoPlayerView(
                                     onDragCancel = { if (dragType != null) { dragType = null; gestureHudDismissTick++ } }
                                 )
                             }
+                            .pointerInput(isScreenLocked, settingsPage, showMoreVideos, edgeGuardPx) {
+                                if (isScreenLocked || settingsPage != null || showMoreVideos) return@pointerInput
+                                detectHorizontalDragGestures(
+                                    onDragStart = { startOffset ->
+                                        if (latestDurationMs <= 0L || startOffset.y < edgeGuardPx || startOffset.y > size.height - edgeGuardPx) {
+                                            isHorizontalSeeking = false
+                                            return@detectHorizontalDragGestures
+                                        }
+                                        horizontalSeekStartMs = latestPositionMs
+                                        horizontalSeekTargetMs = latestPositionMs
+                                        horizontalSeekDragPx = 0f
+                                        isHorizontalSeeking = true
+                                    },
+                                    onHorizontalDrag = { change, dragAmount ->
+                                        if (!isHorizontalSeeking) return@detectHorizontalDragGestures
+                                        change.consume()
+                                        horizontalSeekDragPx += dragAmount
+                                        horizontalSeekTargetMs = computeHorizontalSeekTargetMs(
+                                            startPositionMs = horizontalSeekStartMs,
+                                            dragDeltaPx = horizontalSeekDragPx,
+                                            surfaceWidthPx = size.width.toFloat().coerceAtLeast(1f),
+                                            durationMs = latestDurationMs,
+                                        )
+                                    },
+                                    onDragEnd = {
+                                        if (isHorizontalSeeking) {
+                                            onSeekTo(horizontalSeekTargetMs)
+                                            isHorizontalSeeking = false
+                                        }
+                                    },
+                                    onDragCancel = { isHorizontalSeeking = false }
+                                )
+                            }
                             .testTag("video_player_gesture_layer")
                     )
+
+                    if (isHorizontalSeeking) {
+                        val deltaMs = horizontalSeekTargetMs - horizontalSeekStartMs
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.84f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .testTag("video_swipe_seek_hud")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = formatSeekDeltaMs(deltaMs),
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    ),
+                                    color = if (deltaMs >= 0L) Color(0xFF4ADE80) else Color(0xFFFBBF24),
+                                )
+                                Text(
+                                    text = "${formatDuration(horizontalSeekTargetMs)} / ${formatDuration(latestDurationMs)}",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                    ),
+                                    color = Color.White.copy(alpha = 0.9f),
+                                )
+                            }
+                        }
+                    }
 
                     if (activeSubtitleText.isNotBlank()) {
                         Surface(

@@ -181,6 +181,8 @@ class PreferencesManager(private val context: Context) {
         val APP_LOCK_ENABLED = booleanPreferencesKey("app_lock_enabled")
         val APP_LOCK_PIN_HASH = stringPreferencesKey("app_lock_pin_hash")
         val APP_LOCK_USE_BIOMETRIC = booleanPreferencesKey("app_lock_use_biometric")
+        val APP_LOCK_TIMEOUT_SECONDS = intPreferencesKey("app_lock_timeout_seconds")
+        val APP_LOCK_BLOCK_SCREENSHOTS = booleanPreferencesKey("app_lock_block_screenshots")
         val LAST_SEEN_WHATS_NEW_VERSION = intPreferencesKey("last_seen_whats_new_version")
 
         // Docs / One Read Settings
@@ -343,6 +345,8 @@ class PreferencesManager(private val context: Context) {
             appLockEnabled = prefs[Keys.APP_LOCK_ENABLED] ?: false,
             appLockPinHash = prefs[Keys.APP_LOCK_PIN_HASH].orEmpty(),
             appLockUseBiometric = prefs[Keys.APP_LOCK_USE_BIOMETRIC] ?: true,
+            appLockTimeoutSeconds = prefs[Keys.APP_LOCK_TIMEOUT_SECONDS] ?: 60,
+            appLockBlockScreenshots = prefs[Keys.APP_LOCK_BLOCK_SCREENSHOTS] ?: false,
             lastSeenWhatsNewVersionCode = prefs[Keys.LAST_SEEN_WHATS_NEW_VERSION] ?: 0,
 
             scanCropMode = parseEnum(prefs[Keys.DOCS_SCAN_CROP_MODE], ScanCropModePref.ASK_EVERY_TIME),
@@ -511,6 +515,8 @@ class PreferencesManager(private val context: Context) {
     suspend fun setAppLockEnabled(v: Boolean) = edit { it[Keys.APP_LOCK_ENABLED] = v }
     suspend fun setAppLockPinHash(hash: String) = edit { it[Keys.APP_LOCK_PIN_HASH] = hash }
     suspend fun setAppLockUseBiometric(v: Boolean) = edit { it[Keys.APP_LOCK_USE_BIOMETRIC] = v }
+    suspend fun setAppLockTimeoutSeconds(seconds: Int) = edit { it[Keys.APP_LOCK_TIMEOUT_SECONDS] = seconds }
+    suspend fun setAppLockBlockScreenshots(v: Boolean) = edit { it[Keys.APP_LOCK_BLOCK_SCREENSHOTS] = v }
     suspend fun setLastSeenWhatsNewVersionCode(code: Int) = edit { it[Keys.LAST_SEEN_WHATS_NEW_VERSION] = code }
 
     // Docs / One Read Settings

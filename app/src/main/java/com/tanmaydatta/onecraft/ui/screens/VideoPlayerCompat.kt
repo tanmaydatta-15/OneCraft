@@ -51,3 +51,24 @@ internal fun buildChaptersForVideo(durationMs: Long): List<VideoChapterItem> {
         VideoChapterItem(3, "Outro & Wrap-Up", q3, safeDuration)
     )
 }
+
+internal fun computeHorizontalSeekTargetMs(
+    startPositionMs: Long,
+    dragDeltaPx: Float,
+    surfaceWidthPx: Float,
+    durationMs: Long,
+    maxSweepMs: Long = 120_000L,
+): Long {
+    if (durationMs <= 0L || surfaceWidthPx <= 0f) return startPositionMs.coerceAtLeast(0L)
+    val effectiveSpan = minOf(durationMs, maxSweepMs).toFloat()
+    val deltaMs = ((dragDeltaPx / surfaceWidthPx) * effectiveSpan).toLong()
+    return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
+}
+
+internal fun formatSeekDeltaMs(deltaMs: Long): String {
+    val sign = if (deltaMs >= 0L) "+" else "-"
+    val totalSec = kotlin.math.abs(deltaMs) / 1000L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return "$sign$mins:${secs.toString().padStart(2, '0')}"
+}

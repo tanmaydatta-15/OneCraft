@@ -7,6 +7,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tanmaydatta.onecraft.OneCraftApplication
+import com.tanmaydatta.onecraft.ui.screens.formatAppLockTimeout
 import com.tanmaydatta.onecraft.converter.MediaConverterEngine
 import com.tanmaydatta.onecraft.converter.PhotoTargetFormat
 import com.tanmaydatta.onecraft.converter.VideoCodecOption
@@ -905,14 +906,40 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         _sharedDownloaderUrl.value = null
     }
 
+    private var lastBackgroundedAtMs: Long = 0L
+
     fun unlockAppLock() {
+        lastBackgroundedAtMs = 0L
         _uiState.update { it.copy(isAppLockUnlocked = true) }
+    }
+
+    fun lockAppLock() {
+        _uiState.update { it.copy(isAppLockUnlocked = false) }
+    }
+
+    fun onAppBackgrounded() {
+        lastBackgroundedAtMs = System.currentTimeMillis()
+    }
+
+    fun onAppResumed() {
+        val current = settings.value
+        if (!current.appLockEnabled) return
+        val timeoutSec = current.appLockTimeoutSeconds
+        if (timeoutSec < 0) return // Never re-lock until cold restart
+        val bgAt = lastBackgroundedAtMs
+        if (bgAt <= 0L) return
+        val elapsedMs = (System.currentTimeMillis() - bgAt).coerceAtLeast(0L)
+        if (elapsedMs >= timeoutSec * 1000L) {
+            _uiState.update { it.copy(isAppLockUnlocked = false) }
+        }
+        lastBackgroundedAtMs = 0L
     }
 
     fun setAppLockEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setAppLockEnabled(enabled)
             if (enabled) {
+                lastBackgroundedAtMs = 0L
                 _uiState.update { it.copy(isAppLockUnlocked = true) }
             }
         }
@@ -923,6 +950,7 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
             preferences.setAppLockPinHash(pinHash)
             if (pinHash.isNotBlank()) {
                 preferences.setAppLockEnabled(true)
+                lastBackgroundedAtMs = 0L
                 _uiState.update { it.copy(isAppLockUnlocked = true) }
                 showStatus("App Lock PIN updated")
             } else {
@@ -934,6 +962,20 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
 
     fun setAppLockUseBiometric(enabled: Boolean) {
         viewModelScope.launch { preferences.setAppLockUseBiometric(enabled) }
+    }
+
+    fun setAppLockTimeoutSeconds(seconds: Int) {
+        viewModelScope.launch {
+            preferences.setAppLockTimeoutSeconds(seconds)
+            showStatus("Auto-lock set to ${formatAppLockTimeout(seconds)}")
+        }
+    }
+
+    fun setAppLockBlockScreenshots(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setAppLockBlockScreenshots(enabled)
+            showStatus(if (enabled) "Screenshots & recents preview blocked" else "Screenshot blocking disabled")
+        }
     }
 
     fun setDownloadIncognitoMode(enabled: Boolean) {

@@ -344,6 +344,8 @@ data class OneCraftSettings(
     val appLockEnabled: Boolean = false,
     val appLockPinHash: String = "",
     val appLockUseBiometric: Boolean = true,
+    val appLockTimeoutSeconds: Int = 60,
+    val appLockBlockScreenshots: Boolean = false,
     val lastSeenWhatsNewVersionCode: Int = 0,
 
     // Docs Settings

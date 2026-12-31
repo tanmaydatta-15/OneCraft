@@ -119,9 +119,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 private enum class FileBrowserSort(val label: String) {
     NAME("Name"),
@@ -167,6 +170,9 @@ fun AllFilesScreen(
     var actionSheetDoc by remember { mutableStateOf<DocumentRecordEntity?>(null) }
     var renameTargetDoc by remember { mutableStateOf<DocumentRecordEntity?>(null) }
     var infoTargetDoc by remember { mutableStateOf<DocumentRecordEntity?>(null) }
+    var showBatchRenameDialog by remember { mutableStateOf(false) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var isZippingBatch by remember { mutableStateOf(false) }
 
     val dedupedActive = remember(activeDocuments) { DocumentRepository.deduplicateDocuments(activeDocuments) }
     val dedupedTrashed = remember(trashedDocuments) { DocumentRepository.deduplicateDocuments(trashedDocuments) }
@@ -475,59 +481,187 @@ fun AllFilesScreen(
                 }
             }
 
-            if (selectionMode && selectedUris.isNotEmpty()) {
+            if (selectionMode) {
+                val selectedDocs = displayedDocs.filter { it.uriString in selectedUris }
+                val totalSelectedBytes = selectedDocs.sumOf { it.sizeBytes.coerceAtLeast(0L) }
                 Surface(color = cs.surfaceContainerHigh, shadowElevation = 8.dp) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (activeCategory == DocCategory.RECYCLE_BIN) {
-                            Button(
-                                onClick = {
-                                    onRestoreFromTrash(selectedUris.toList())
-                                    selectedUris.clear()
-                                    selectionMode = false
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Restore (${selectedUris.size})")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "${selectedDocs.size}/${displayedDocs.size} selected · ${formatShortFileBytes(totalSelectedBytes)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        if (selectedDocs.size == displayedDocs.size) {
+                                            selectedUris.clear()
+                                        } else {
+                                            selectedUris.clear()
+                                            selectedUris.addAll(displayedDocs.map { it.uriString })
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("all_files_select_all_btn")
+                                ) {
+                                    Text(if (selectedDocs.size == displayedDocs.size) "None" else "All", fontSize = 12.sp)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        val current = selectedUris.toSet()
+                                        selectedUris.clear()
+                                        selectedUris.addAll(displayedDocs.map { it.uriString }.filterNot { it in current })
+                                    },
+                                    modifier = Modifier.testTag("all_files_invert_btn")
+                                ) {
+                                    Text("Invert", fontSize = 12.sp)
+                                }
                             }
-                            Button(
-                                onClick = {
-                                    onDeletePermanently(selectedUris.toList())
-                                    selectedUris.clear()
-                                    selectionMode = false
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
-                                shape = CircleShape,
-                                modifier = Modifier.weight(1f)
+                        }
+                        if (selectedDocs.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text("Delete Forever")
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = {
-                                    onMoveToTrash(selectedUris.toList())
-                                    selectedUris.clear()
-                                    selectionMode = false
-                                },
-                                shape = CircleShape,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp), tint = cs.error)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Delete ${selectedUris.size} file(s)", color = cs.error)
+                                if (activeCategory == DocCategory.RECYCLE_BIN) {
+                                    Button(
+                                        onClick = {
+                                            onRestoreFromTrash(selectedUris.toList())
+                                            selectedUris.clear()
+                                            selectionMode = false
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Rounded.RestoreFromTrash, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Restore (${selectedDocs.size})", fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = { showBatchDeleteConfirm = true },
+                                        colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("Delete Forever", fontSize = 12.sp)
+                                    }
+                                } else {
+                                    OutlinedButton(
+                                        onClick = { showBatchRenameDialog = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("all_files_batch_rename_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.DriveFileRenameOutline, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Rename", fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        enabled = !isZippingBatch,
+                                        onClick = {
+                                            isZippingBatch = true
+                                            val docsToZip = selectedDocs.toList()
+                                            scope.launch {
+                                                val result = createBatchZipArchive(context, docsToZip)
+                                                isZippingBatch = false
+                                                result.onSuccess { (zipUri, zipName, count) ->
+                                                    onDocumentSaved(zipUri, zipName)
+                                                    Toast.makeText(context, "Zipped $count file(s) → $zipName", Toast.LENGTH_SHORT).show()
+                                                    selectedUris.clear()
+                                                    selectionMode = false
+                                                }.onFailure { err ->
+                                                    Toast.makeText(context, "Zip failed: ${err.message}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("all_files_batch_zip_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Compress, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(if (isZippingBatch) "Zipping…" else "Zip", fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showBatchDeleteConfirm = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("all_files_batch_delete_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(15.dp), tint = cs.error)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Delete", color = cs.error, fontSize = 11.5.sp, maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showBatchRenameDialog) {
+        val docsToRename = displayedDocs.filter { it.uriString in selectedUris }
+        BatchRenameDialog(
+            docs = docsToRename,
+            onDismiss = { showBatchRenameDialog = false },
+            onConfirm = { patternPrefix, startIndex ->
+                docsToRename.forEachIndexed { idx, doc ->
+                    val newName = buildBatchRenamedFileName(doc.displayName, patternPrefix, startIndex + idx)
+                    onRenameDocument(doc, newName)
+                }
+                showBatchRenameDialog = false
+                selectedUris.clear()
+                selectionMode = false
+                Toast.makeText(context, "Renamed ${docsToRename.size} file(s)", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showBatchDeleteConfirm) {
+        val docsToDelete = displayedDocs.filter { it.uriString in selectedUris }
+        val permanent = activeCategory == DocCategory.RECYCLE_BIN
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            title = { Text(if (permanent) "Delete forever?" else "Move to Recycle Bin?") },
+            text = {
+                Text(
+                    "${docsToDelete.size} file(s) (${formatShortFileBytes(docsToDelete.sumOf { it.sizeBytes.coerceAtLeast(0L) })}) will be " +
+                        if (permanent) "permanently removed." else "moved to the Recycle Bin."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val uris = docsToDelete.map { it.uriString }
+                        if (permanent) onDeletePermanently(uris) else onMoveToTrash(uris)
+                        showBatchDeleteConfirm = false
+                        selectedUris.clear()
+                        selectionMode = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+                ) {
+                    Text(if (permanent) "Delete Forever" else "Move to Bin")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatchDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 
     actionSheetDoc?.let { doc ->
@@ -1066,3 +1200,230 @@ internal fun pinDocumentShortcutToHome(context: Context, doc: DocumentRecordEnti
         Toast.makeText(context, "Could not create home screen shortcut", Toast.LENGTH_SHORT).show()
     }
 }
+
+internal fun formatShortFileBytes(bytes: Long): String {
+    if (bytes <= 0L) return "0 B"
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var unitIdx = 0
+    while (value >= 1024.0 && unitIdx < units.lastIndex) {
+        value /= 1024.0
+        unitIdx++
+    }
+    return if (unitIdx == 0) {
+        "${bytes} B"
+    } else {
+        String.format(Locale.US, "%.1f %s", value, units[unitIdx])
+    }
+}
+
+internal fun buildBatchRenamedFileName(originalName: String, prefix: String, index: Int): String {
+    val cleanOriginal = originalName.trim()
+    val dotIdx = cleanOriginal.lastIndexOf('.')
+    val ext = if (dotIdx in 1 until cleanOriginal.lastIndex) {
+        cleanOriginal.substring(dotIdx)
+    } else {
+        ""
+    }
+    val safePrefix = prefix
+        .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        .trim()
+        .ifBlank { "file" }
+    val num = String.format(Locale.US, "%02d", index.coerceAtLeast(0))
+    return "${safePrefix}_${num}${ext}"
+}
+
+private suspend fun createBatchZipArchive(
+    context: Context,
+    docs: List<DocumentRecordEntity>
+): Result<Triple<Uri, String, Int>> = withContext(Dispatchers.IO) {
+    runCatching {
+        require(docs.isNotEmpty()) { "No files selected" }
+        val exportDir = File(context.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir, "OneCraft_Exports")
+        if (!exportDir.exists()) exportDir.mkdirs()
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val zipName = "OneCraft_Archive_$stamp.zip"
+        val outFile = File(exportDir, zipName)
+        var addedCount = 0
+        val usedNames = mutableSetOf<String>()
+        ZipOutputStream(FileOutputStream(outFile)).use { zos ->
+            docs.forEach { doc ->
+                val uri = Uri.parse(doc.uriString)
+                val baseEntry = doc.displayName
+                    .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                    .ifBlank { "file_${addedCount + 1}" }
+                var entryName = baseEntry
+                var suffix = 2
+                while (!usedNames.add(entryName.lowercase(Locale.US))) {
+                    val dot = baseEntry.lastIndexOf('.')
+                    entryName = if (dot in 1 until baseEntry.lastIndex) {
+                        "${baseEntry.substring(0, dot)}_$suffix${baseEntry.substring(dot)}"
+                    } else {
+                        "${baseEntry}_$suffix"
+                    }
+                    suffix++
+                }
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    zos.putNextEntry(ZipEntry(entryName))
+                    input.copyTo(zos)
+                    zos.closeEntry()
+                    addedCount++
+                }
+            }
+        }
+        check(addedCount > 0) { "Could not read any selected files" }
+        val contentUri = runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                outFile
+            )
+        }.getOrElse { Uri.fromFile(outFile) }
+        Triple(contentUri, zipName, addedCount)
+    }
+}
+
+@Composable
+private fun BatchRenameDialog(
+    docs: List<DocumentRecordEntity>,
+    onDismiss: () -> Unit,
+    onConfirm: (prefix: String, startIndex: Int) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var prefix by remember {
+        mutableStateOf(
+            docs.firstOrNull()?.displayName
+                ?.substringBeforeLast('.')
+                ?.replace(Regex("[0-9_\\-]+$"), "")
+                ?.trim()
+                ?.take(24)
+                ?.ifBlank { "Document" } ?: "Document"
+        )
+    }
+    var startIndexText by remember { mutableStateOf("1") }
+    val startIndex = startIndexText.toIntOrNull()?.coerceIn(0, 9999) ?: 1
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = cs.surfaceContainerHigh,
+        title = {
+            Text(
+                text = "Batch rename (${docs.size})",
+                fontWeight = FontWeight.Bold,
+                color = cs.onSurface
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = prefix,
+                    onValueChange = { prefix = it },
+                    label = { Text("Prefix") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("batch_rename_prefix_input")
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = startIndexText,
+                        onValueChange = { raw ->
+                            if (raw.length <= 4 && raw.all(Char::isDigit)) startIndexText = raw
+                        },
+                        label = { Text("Start #") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .width(104.dp)
+                            .testTag("batch_rename_start_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 1, 10).forEach { seed ->
+                            FilterChip(
+                                selected = startIndex == seed,
+                                onClick = { startIndexText = seed.toString() },
+                                label = { Text("#$seed", fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = "Preview (${docs.take(5).size} of ${docs.size})",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.onSurfaceVariant
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = cs.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        docs.take(5).forEachIndexed { idx, doc ->
+                            val renamed = buildBatchRenamedFileName(doc.displayName, prefix, startIndex + idx)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = doc.displayName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "→",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.primary
+                                )
+                                Text(
+                                    text = renamed,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        if (docs.size > 5) {
+                            Text(
+                                text = "+${docs.size - 5} more file(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = prefix.isNotBlank() && docs.isNotEmpty(),
+                onClick = { onConfirm(prefix.trim(), startIndex) },
+                modifier = Modifier.testTag("batch_rename_confirm_btn")
+            ) {
+                Text("Rename ${docs.size}")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+

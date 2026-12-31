@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -169,6 +170,10 @@ fun SettingsScreen(
     onOpenDownloadsManager: () -> Unit = {},
     appLockEnabled: Boolean = false,
     onToggleAppLock: (Boolean) -> Unit = {},
+    appLockTimeoutSeconds: Int = 60,
+    onSelectAppLockTimeout: (Int) -> Unit = {},
+    appLockBlockScreenshots: Boolean = false,
+    onToggleAppLockBlockScreenshots: (Boolean) -> Unit = {},
     onOpenAutoUpdate: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
 ) {
@@ -186,6 +191,10 @@ fun SettingsScreen(
         onOpenDownloadsManager = onOpenDownloadsManager,
         appLockEnabled = appLockEnabled,
         onToggleAppLock = onToggleAppLock,
+        appLockTimeoutSeconds = appLockTimeoutSeconds,
+        onSelectAppLockTimeout = onSelectAppLockTimeout,
+        appLockBlockScreenshots = appLockBlockScreenshots,
+        onToggleAppLockBlockScreenshots = onToggleAppLockBlockScreenshots,
         onOpenAutoUpdate = onOpenAutoUpdate,
         onOpenAbout = onOpenAbout,
     )
@@ -461,6 +470,10 @@ private fun settingsSections(
     onOpenDownloadsManager: () -> Unit,
     appLockEnabled: Boolean,
     onToggleAppLock: (Boolean) -> Unit,
+    appLockTimeoutSeconds: Int,
+    onSelectAppLockTimeout: (Int) -> Unit,
+    appLockBlockScreenshots: Boolean,
+    onToggleAppLockBlockScreenshots: (Boolean) -> Unit,
     onOpenAutoUpdate: () -> Unit,
     onOpenAbout: () -> Unit,
 ): List<Section> {
@@ -2200,6 +2213,49 @@ private fun settingsSections(
                 },
                 Entry("App Lock", "app lock biometric fingerprint pin security privacy") {
                     ToggleRow("App Lock", appLockEnabled, onToggleAppLock, summary = "Protect your library and studio with biometric or PIN", icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Lock))
+                },
+                Entry("App Lock auto-lock", "app lock timeout timer background relock security") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Auto-lock timer",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (appLockEnabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Re-lock after backgrounding: ${com.tanmaydatta.onecraft.ui.screens.formatAppLockTimeout(appLockTimeoutSeconds)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            com.tanmaydatta.onecraft.ui.screens.APP_LOCK_TIMEOUT_OPTIONS.forEach { (seconds, label) ->
+                                androidx.compose.material3.FilterChip(
+                                    selected = appLockTimeoutSeconds == seconds,
+                                    enabled = appLockEnabled,
+                                    onClick = { onSelectAppLockTimeout(seconds) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.testTag("settings_applock_timeout_$seconds")
+                                )
+                            }
+                        }
+                    }
+                },
+                Entry("Block screenshots", "flag_secure screenshot screen recording recents privacy security") {
+                    ToggleRow(
+                        "Block screenshots",
+                        appLockBlockScreenshots,
+                        onToggleAppLockBlockScreenshots,
+                        summary = "Apply FLAG_SECURE to block screenshots and recents preview while App Lock is enabled",
+                        icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Lock),
+                        enabled = appLockEnabled
+                    )
                 },
                 Entry("Clear image cache", "artwork") {
                     NavRow("Clear image cache", {

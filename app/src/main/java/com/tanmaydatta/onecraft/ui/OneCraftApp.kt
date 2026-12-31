@@ -12,6 +12,9 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.HapticFeedbackConstants
+import android.view.WindowManager
+import android.app.Activity
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -102,7 +105,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tanmaydatta.onecraft.R
 import com.tanmaydatta.onecraft.data.local.OneCraftSettings
@@ -326,6 +332,44 @@ fun OneCraftApp(
     DisposableEffect(view, shouldKeepScreenOn) {
         view.keepScreenOn = shouldKeepScreenOn
         onDispose { view.keepScreenOn = false }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> viewModel.onAppBackgrounded()
+                Lifecycle.Event.ON_START -> viewModel.onAppResumed()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val blockScreenshots = settings.appLockEnabled && settings.appLockBlockScreenshots
+    DisposableEffect(context, blockScreenshots) {
+        var ctx = context
+        var hostActivity: Activity? = null
+        while (ctx is ContextWrapper) {
+            if (ctx is Activity) {
+                hostActivity = ctx
+                break
+            }
+            ctx = ctx.baseContext
+        }
+        if (ctx is Activity) hostActivity = ctx
+        val window = hostActivity?.window
+        if (blockScreenshots) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        onDispose {
+            if (blockScreenshots) {
+                window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
     }
 
     val mediaPermissions = remember {
@@ -1193,6 +1237,10 @@ fun OneCraftApp(
                         onOpenDownloadsManager = { viewModel.openDownloadsManager(true) },
                         appLockEnabled = settings.appLockEnabled,
                         onToggleAppLock = viewModel::setAppLockEnabled,
+                        appLockTimeoutSeconds = settings.appLockTimeoutSeconds,
+                        onSelectAppLockTimeout = viewModel::setAppLockTimeoutSeconds,
+                        appLockBlockScreenshots = settings.appLockBlockScreenshots,
+                        onToggleAppLockBlockScreenshots = viewModel::setAppLockBlockScreenshots,
                         onOpenAutoUpdate = { viewModel.openAutoUpdate(true) },
                         onOpenAbout = { viewModel.openAbout(true) },
                     )
@@ -1630,6 +1678,8 @@ fun OneCraftApp(
                 AppLockGateScreen(
                     storedPinHash = settings.appLockPinHash,
                     useBiometric = settings.appLockUseBiometric,
+                    autoLockTimeoutSeconds = settings.appLockTimeoutSeconds,
+                    blockScreenshots = settings.appLockBlockScreenshots,
                     onUnlocked = viewModel::unlockAppLock
                 )
             }
