@@ -176,11 +176,6 @@ fun SettingsScreen(
     onToggleAppLockBlockScreenshots: (Boolean) -> Unit = {},
     onOpenAutoUpdate: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
-    googleAccountProfile: com.tanmaydatta.onecraft.data.subscriptions.GoogleAccountProfile? = null,
-    isGoogleSyncing: Boolean = false,
-    onSignInWithGoogle: () -> Unit = {},
-    onSyncSubscriptionsNow: () -> Unit = {},
-    onSignOutGoogle: () -> Unit = {},
 ) {
     val motion by AppSettings.ui.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
@@ -367,87 +362,6 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    item(key = "home:google_account") { GroupLabel("Google Account") }
-                    item(key = "homecard:google_account") {
-                        GroupCard {
-                            if (googleAccountProfile != null) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                                        .testTag("settings_google_account_signed_in"),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (!googleAccountProfile.avatarUrl.isNullOrBlank()) {
-                                            coil.compose.AsyncImage(
-                                                model = googleAccountProfile.avatarUrl,
-                                                contentDescription = googleAccountProfile.displayName,
-                                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                                            )
-                                        } else {
-                                            Text(
-                                                text = googleAccountProfile.displayName.take(1).uppercase(),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            )
-                                        }
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = googleAccountProfile.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                        )
-                                        Text(
-                                            text = googleAccountProfile.email,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                        )
-                                    }
-                                }
-                                RowDivider()
-                                Box(Modifier.testTag("settings_google_sync_now_row")) {
-                                    NavRow(
-                                        title = if (isGoogleSyncing) "Syncing Subscriptions…" else "Sync Subscriptions Now",
-                                        onClick = { if (!isGoogleSyncing) onSyncSubscriptionsNow() },
-                                        summary = "Updates local subscriptions.json via YouTube Data API v3",
-                                        icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Refresh),
-                                    )
-                                }
-                                RowDivider()
-                                Box(Modifier.testTag("settings_google_sign_out_row")) {
-                                    NavRow(
-                                        title = "Sign Out",
-                                        onClick = onSignOutGoogle,
-                                        summary = "Keeps locally followed channels",
-                                        icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close),
-                                    )
-                                }
-                            } else {
-                                Box(Modifier.testTag("settings_google_sign_in_row")) {
-                                    NavRow(
-                                        title = "Sign in with Google",
-                                        onClick = onSignInWithGoogle,
-                                        summary = "Sync YouTube Subscriptions locally (no password required)",
-                                        icon = com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.AccountCircle),
-                                    )
-                                }
-                            }
-                        }
-                    }
                     SETTINGS_HOME.forEach { (label, keys) ->
                         val cats = keys.mapNotNull { k -> SETTINGS_CATEGORIES.firstOrNull { it.key == k } }
                         item(key = "home:$label") { GroupLabel(label) }

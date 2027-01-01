@@ -30,7 +30,7 @@ data class SubscribedChannel(
 
     companion object {
         const val SOURCE_LOCAL = "local"
-        const val SOURCE_GOOGLE_SYNC = "google_sync"
+        const val SOURCE_IMPORTED = "imported"
     }
 }
 
@@ -132,18 +132,50 @@ object SubscriptionsJsonStore {
         }
     }
 
-    /** Replaces Google-synced channels while preserving locally followed channels. */
-    suspend fun replaceGoogleSyncedChannels(synced: List<SubscribedChannel>) = withContext(Dispatchers.IO) {
+    /**
+     * Merges imported channels (NewPipe / LibreTube / YouTube JSON or OPML) into `subscriptions.json`,
+     * deduplicating by normalized channel ID or name and preserving richer existing metadata.
+     * Returns the number of newly added channels.
+     */
+    suspend fun mergeChannels(incoming: List<SubscribedChannel>): Int = withContext(Dispatchers.IO) {
+        if (incoming.isEmpty()) return@withContext 0
+        var addedCount = 0
         updateAndPersist { current ->
-            val localOnly = current.channels.filter { it.source != SubscribedChannel.SOURCE_GOOGLE_SYNC }
-            val syncedIds = synced.map { it.id.trim().lowercase() }.toSet()
-            val merged = synced.map { it.copy(source = SubscribedChannel.SOURCE_GOOGLE_SYNC) } +
-                localOnly.filterNot { it.id.trim().lowercase() in syncedIds }
+            val result = current.channels.toMutableList()
+            incoming.forEach { raw ->
+                val cleanId = raw.id.trim().ifBlank { raw.name.trim() }
+                val cleanName = raw.name.trim().ifBlank { cleanId }
+                if (cleanId.isBlank() && cleanName.isBlank()) return@forEach
+
+                val normId = cleanId.lowercase()
+                val normName = cleanName.lowercase()
+                val existingIdx = result.indexOfFirst { ch ->
+                    ch.id.trim().lowercase() == normId ||
+                        (normName.isNotBlank() && ch.name.trim().lowercase() == normName)
+                }
+                if (existingIdx >= 0) {
+                    val existing = result[existingIdx]
+                    result[existingIdx] = existing.copy(
+                        id = if (existing.id.startsWith("UC")) existing.id else cleanId,
+                        name = if (existing.name.isNotBlank()) existing.name else cleanName,
+                        avatarUrl = existing.avatarUrl ?: raw.avatarUrl,
+                        handle = existing.handle ?: raw.handle,
+                    )
+                } else {
+                    result += raw.copy(
+                        id = cleanId,
+                        name = cleanName,
+                        source = raw.source.ifBlank { SubscribedChannel.SOURCE_IMPORTED },
+                    )
+                    addedCount++
+                }
+            }
             current.copy(
-                channels = merged.distinctBy { it.id.trim().lowercase() },
-                browseLocallyDismissedPrompt = false,
+                channels = result,
+                browseLocallyDismissedPrompt = true,
             )
         }
+        addedCount
     }
 
     suspend fun updateFeedVideos(videos: List<SubscriptionVideoItem>, refreshedAtMs: Long = System.currentTimeMillis()) =
@@ -162,18 +194,6 @@ object SubscriptionsJsonStore {
 
     suspend fun setBrowseLocallyDismissedPrompt(dismissed: Boolean) = withContext(Dispatchers.IO) {
         updateAndPersist { it.copy(browseLocallyDismissedPrompt = dismissed) }
-    }
-
-    suspend fun clearSyncedAccountData() = withContext(Dispatchers.IO) {
-        updateAndPersist { current ->
-            val localChannels = current.channels.filter { it.source != SubscribedChannel.SOURCE_GOOGLE_SYNC }
-            val localIds = localChannels.map { it.id.trim().lowercase() }.toSet()
-            val localVideos = current.videos.filter { it.channelId.trim().lowercase() in localIds }
-            current.copy(
-                channels = localChannels,
-                videos = localVideos,
-            )
-        }
     }
 
     private fun updateAndPersist(transform: (SubscriptionsSnapshot) -> SubscriptionsSnapshot) {

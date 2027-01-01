@@ -241,48 +241,9 @@ fun OneCraftApp(
 
     OpenTuneBackendBridge.Bind(viewModel)
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
-    val googleProfile by com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.profile.collectAsStateWithLifecycle()
-    val isGoogleSyncing by com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.isSyncing.collectAsStateWithLifecycle()
-    val youtubeAuthLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
-    ) { result ->
-        val activity = context as? android.app.Activity ?: return@rememberLauncherForActivityResult
-        if (result.resultCode == android.app.Activity.RESULT_OK) {
-            appScope.launch {
-                when (val outcome = com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.handleAuthorizationIntentResult(activity, result.data)) {
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Success ->
-                        viewModel.showStatus("Synced ${outcome.channelCount} YouTube subscriptions")
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Error ->
-                        viewModel.showStatus(outcome.message)
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.NeedsAuthorization -> Unit
-                }
-            }
-        } else {
-            viewModel.showStatus("YouTube permission cancelled")
-        }
-    }
     LaunchedEffect(Unit) {
         com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(context)
-        com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.init(context)
-    }
-    val triggerGoogleSignInAndSync: () -> Unit = {
-        val activity = context as? android.app.Activity
-        if (activity == null) {
-            viewModel.showStatus("Sign-In requires an active screen")
-        } else {
-            appScope.launch {
-                when (val outcome = com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.authorizeAndSyncSubscriptions(activity)) {
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Success ->
-                        viewModel.showStatus("Synced ${outcome.channelCount} YouTube subscriptions")
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.NeedsAuthorization -> {
-                        val req = androidx.activity.result.IntentSenderRequest.Builder(outcome.pendingIntentSender).build()
-                        youtubeAuthLauncher.launch(req)
-                    }
-                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Error ->
-                        viewModel.showStatus(outcome.message)
-                }
-            }
-        }
+        com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore.init(context)
     }
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
     LaunchedEffect(sharedDownloaderUrl) {
@@ -772,10 +733,6 @@ fun OneCraftApp(
                                         SubscriptionsScreen(
                                             tracks = tracks,
                                             contentPadding = tabContentPadding,
-                                            accountProfile = googleProfile,
-                                            isSyncingAccount = isGoogleSyncing,
-                                            onSignInWithGoogle = triggerGoogleSignInAndSync,
-                                            onSyncSubscriptionsNow = triggerGoogleSignInAndSync,
                                             onOpenVideoUrl = { url, title ->
                                                 viewModel.openDownloadSheet(url)
                                             },
@@ -786,7 +743,16 @@ fun OneCraftApp(
                                                     preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.VIDEO_MP4_STANDARD,
                                                 )
                                             },
-                                            onPlayLocalVideo = viewModel::playTrack,
+                                            onPlayLocalVideo = { track, queue ->
+                                                appScope.launch {
+                                                    com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore.recordOpen(
+                                                        channelId = track.artist,
+                                                        channelName = track.artist,
+                                                        topic = "video",
+                                                    )
+                                                }
+                                                viewModel.playTrack(track, queue)
+                                            },
                                             onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
@@ -1310,16 +1276,6 @@ fun OneCraftApp(
                         onToggleAppLockBlockScreenshots = viewModel::setAppLockBlockScreenshots,
                         onOpenAutoUpdate = { viewModel.openAutoUpdate(true) },
                         onOpenAbout = { viewModel.openAbout(true) },
-                        googleAccountProfile = googleProfile,
-                        isGoogleSyncing = isGoogleSyncing,
-                        onSignInWithGoogle = triggerGoogleSignInAndSync,
-                        onSyncSubscriptionsNow = triggerGoogleSignInAndSync,
-                        onSignOutGoogle = {
-                            appScope.launch {
-                                com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.signOut(context)
-                                viewModel.showStatus("Signed out of Google")
-                            }
-                        },
                     )
                 }
             }

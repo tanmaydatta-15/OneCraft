@@ -1,5 +1,7 @@
 package com.tanmaydatta.onecraft.ui.music
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,14 +26,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material.icons.rounded.ThumbDownOffAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,27 +75,26 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import com.tanmaydatta.onecraft.data.model.MediaType
-import com.tanmaydatta.onecraft.data.subscriptions.GoogleAccountProfile
+import com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore
 import com.tanmaydatta.onecraft.data.subscriptions.SubscribedChannel
+import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionImporter
 import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionVideoItem
 import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore
 import com.tanmaydatta.onecraft.data.subscriptions.YouTubeFeedLoader
 import com.tanmaydatta.onecraft.ui.component.formatDuration
 import com.tanmaydatta.onecraft.ui.player.formatVideoDisplayTitle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private val SubscriptionFilters = listOf("All", "Today", "Videos", "Music Videos", "Live")
+private val SubscriptionFilters = listOf("For You", "Latest", "Today", "Videos", "Music Videos", "Live")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SubscriptionsScreen(
     tracks: List<MediaTrack>,
     contentPadding: PaddingValues,
-    accountProfile: GoogleAccountProfile?,
-    isSyncingAccount: Boolean,
-    onSignInWithGoogle: () -> Unit,
-    onSyncSubscriptionsNow: () -> Unit,
     onOpenVideoUrl: (String, String) -> Unit,
     onDownloadVideoUrl: (String, String) -> Unit,
     onPlayLocalVideo: (MediaTrack, List<MediaTrack>) -> Unit,
@@ -105,15 +107,66 @@ fun SubscriptionsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snapshot by SubscriptionsJsonStore.state.collectAsState()
+    val watchSignals by LocalWatchSignalsStore.state.collectAsState()
     var selectedChannelId by rememberSaveable { mutableStateOf<String?>(null) }
-    var selectedFilter by rememberSaveable { mutableStateOf("All") }
+    var selectedFilter by rememberSaveable { mutableStateOf("For You") }
     var isRefreshing by remember { mutableStateOf(false) }
+    var isImporting by remember { mutableStateOf(false) }
     var showManageSheet by remember { mutableStateOf(false) }
     var addInput by remember { mutableStateOf("") }
     var isAddingChannel by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         SubscriptionsJsonStore.init(context)
+        LocalWatchSignalsStore.init(context)
+    }
+
+    // SAF file picker supporting NewPipe / LibreTube / YouTube JSON and OPML subscription exports
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isImporting = true
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader().readText()
+                    }.orEmpty()
+                    SubscriptionImporter.parse(raw)
+                }
+            }
+            result.onSuccess { parsed ->
+                if (parsed.channels.isEmpty()) {
+                    onShowMessage("No YouTube channels found in that file (expected NewPipe, LibreTube, YouTube JSON, or OPML)")
+                } else {
+                    val added = SubscriptionsJsonStore.mergeChannels(parsed.channels)
+                    val total = SubscriptionsJsonStore.state.value.channels.size
+                    onShowMessage("Imported $added new (${parsed.channels.size} found via ${parsed.formatName}) • $total total")
+                    if (added > 0) {
+                        isRefreshing = true
+                        YouTubeFeedLoader.refreshFeedForChannels(SubscriptionsJsonStore.state.value.channels)
+                        isRefreshing = false
+                    }
+                }
+            }.onFailure { err ->
+                onShowMessage(err.message ?: "Failed to read subscription export file")
+            }
+            isImporting = false
+        }
+    }
+
+    val launchImportPicker: () -> Unit = {
+        importLauncher.launch(
+            arrayOf(
+                "application/json",
+                "text/xml",
+                "application/xml",
+                "text/x-opml",
+                "text/plain",
+                "*/*",
+            )
+        )
     }
 
     val localVideos = remember(tracks) {
@@ -121,10 +174,10 @@ fun SubscriptionsScreen(
             .sortedByDescending { it.lastPlayedAt.coerceAtLeast(it.dateAdded) }
     }
 
-    val filteredFeed = remember(snapshot.videos, selectedChannelId, selectedFilter) {
+    val filteredFeed = remember(snapshot.videos, selectedChannelId, selectedFilter, watchSignals) {
         val now = System.currentTimeMillis()
         val oneDayMs = 24L * 3600_000L
-        snapshot.videos.filter { video ->
+        val filtered = snapshot.videos.filter { video ->
             val channelOk = selectedChannelId == null ||
                 video.channelId.equals(selectedChannelId, ignoreCase = true)
             if (!channelOk) return@filter false
@@ -136,15 +189,19 @@ fun SubscriptionsScreen(
                 else -> true
             }
         }
+        when (selectedFilter) {
+            "For You" -> watchSignals.rankVideos(filtered, now)
+            else -> filtered.sortedWith(
+                compareByDescending<SubscriptionVideoItem> { it.isLive }
+                    .thenByDescending { it.publishedAtMs }
+            )
+        }
     }
 
     val onRefresh: () -> Unit = {
         if (!isRefreshing) {
             scope.launch {
                 isRefreshing = true
-                if (accountProfile != null && snapshot.channels.isEmpty()) {
-                    onSyncSubscriptionsNow()
-                }
                 val res = YouTubeFeedLoader.refreshFeedForChannels(snapshot.channels)
                 res.onFailure { err ->
                     onShowMessage(err.message ?: "Couldn't refresh channel feed")
@@ -163,9 +220,9 @@ fun SubscriptionsScreen(
         VoxTopHeader(
             title = "Subscriptions",
             subtitle = if (snapshot.channels.isNotEmpty()) {
-                "${snapshot.channels.size} channels • Offline JSON feed"
+                "${snapshot.channels.size} channels • Account-free local feed"
             } else {
-                "YouTube feed & local videos"
+                "Flow-style • No account required"
             },
             onOpenDownloader = onOpenDownloader,
             onOpenPdf = onOpenPdf,
@@ -174,7 +231,7 @@ fun SubscriptionsScreen(
         )
 
         PullToRefreshBox(
-            isRefreshing = isRefreshing || isSyncingAccount,
+            isRefreshing = isRefreshing || isImporting,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -183,9 +240,9 @@ fun SubscriptionsScreen(
                 contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                // Google Sign-In prompt card when not signed in and not dismissed
-                if (accountProfile == null && !snapshot.browseLocallyDismissedPrompt) {
-                    item(key = "sub_google_prompt") {
+                // Flow-style Import Subscriptions card when list is empty and prompt not dismissed
+                if (snapshot.channels.isEmpty() && !snapshot.browseLocallyDismissedPrompt) {
+                    item(key = "sub_import_prompt") {
                         Surface(
                             shape = RoundedCornerShape(20.dp),
                             color = VoxPalette.Card,
@@ -193,7 +250,7 @@ fun SubscriptionsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 18.dp)
-                                .testTag("subscriptions_google_prompt_card"),
+                                .testTag("subscriptions_import_prompt_card"),
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -211,20 +268,20 @@ fun SubscriptionsScreen(
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.AccountCircle,
+                                            imageVector = Icons.Rounded.FileUpload,
                                             contentDescription = null,
                                             tint = VoxPalette.Accent,
-                                            modifier = Modifier.size(26.dp),
+                                            modifier = Modifier.size(24.dp),
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Sync your YouTube Subscriptions",
+                                            text = "Import Subscriptions",
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             color = VoxPalette.TextPrimary,
                                         )
                                         Text(
-                                            text = "Sign in with Google to sync your YouTube Subscriptions locally into subscriptions.json.",
+                                            text = "Bring NewPipe, LibreTube, or YouTube (JSON / OPML) exports directly into subscriptions.json — no sign-in needed.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = VoxPalette.TextSecondary,
                                         )
@@ -232,7 +289,8 @@ fun SubscriptionsScreen(
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Button(
-                                        onClick = onSignInWithGoogle,
+                                        onClick = launchImportPicker,
+                                        enabled = !isImporting,
                                         shape = CircleShape,
                                         colors = ButtonDefaults.buttonColors(
                                             containerColor = VoxPalette.Accent,
@@ -241,25 +299,67 @@ fun SubscriptionsScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .heightIn(min = 48.dp)
-                                            .testTag("subscriptions_sign_in_btn"),
+                                            .testTag("subscriptions_import_btn"),
                                     ) {
-                                        Text("Sign in with Google", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text(
+                                            text = if (isImporting) "Importing…" else "Import Subscriptions",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
                                     }
                                     OutlinedButton(
-                                        onClick = {
-                                            scope.launch {
-                                                SubscriptionsJsonStore.setBrowseLocallyDismissedPrompt(true)
-                                            }
-                                        },
+                                        onClick = { showManageSheet = true },
                                         shape = CircleShape,
                                         border = BorderStroke(0.8.dp, VoxPalette.Divider),
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
-                                            .testTag("subscriptions_browse_locally_btn"),
+                                            .testTag("subscriptions_add_channel_prompt_btn"),
                                     ) {
-                                        Text("Browse Locally", color = VoxPalette.TextPrimary, maxLines = 1)
+                                        Text("Add", color = VoxPalette.TextPrimary, maxLines = 1)
                                     }
                                 }
+                            }
+                        }
+                    }
+                } else {
+                    // Quick action row when user already has channels or dismissed prompt
+                    item(key = "sub_quick_actions") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilledTonalButton(
+                                onClick = launchImportPicker,
+                                enabled = !isImporting,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = VoxPalette.AccentSoft,
+                                    contentColor = VoxPalette.Accent,
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("subscriptions_import_btn"),
+                            ) {
+                                Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isImporting) "Importing…" else "Import JSON / OPML", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onRefresh,
+                                enabled = !isRefreshing && snapshot.channels.isNotEmpty(),
+                                shape = CircleShape,
+                                border = BorderStroke(0.7.dp, VoxPalette.Divider),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("subscriptions_refresh_btn"),
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = VoxPalette.TextPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Refresh", color = VoxPalette.TextPrimary, maxLines = 1)
                             }
                         }
                     }
@@ -350,7 +450,7 @@ fun SubscriptionsScreen(
                 }
 
                 // Local Continue Watching shelf (strictly videos, never polluting Music Home)
-                if (localVideos.isNotEmpty() && selectedChannelId == null && selectedFilter == "All") {
+                if (localVideos.isNotEmpty() && selectedChannelId == null && (selectedFilter == "For You" || selectedFilter == "Latest")) {
                     item(key = "sub_continue_watching") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             VoxSectionHeader(
@@ -457,7 +557,7 @@ fun SubscriptionsScreen(
                                 )
                                 Text(
                                     text = if (snapshot.channels.isEmpty()) {
-                                        "Follow channels manually by @handle or URL, or sign in with Google to import your subscriptions."
+                                        "Import a NewPipe, LibreTube, or YouTube JSON/OPML file, or follow channels manually by @handle or URL."
                                     } else {
                                         "No videos match \"$selectedFilter\" right now. Pull to refresh or add more channels."
                                     },
@@ -467,7 +567,7 @@ fun SubscriptionsScreen(
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     FilledTonalButton(
-                                        onClick = { showManageSheet = true },
+                                        onClick = launchImportPicker,
                                         shape = CircleShape,
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = VoxPalette.AccentSoft,
@@ -475,21 +575,19 @@ fun SubscriptionsScreen(
                                         ),
                                         modifier = Modifier.heightIn(min = 48.dp),
                                     ) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Add Channel")
+                                        Text("Import")
                                     }
-                                    if (snapshot.channels.isNotEmpty()) {
-                                        OutlinedButton(
-                                            onClick = onRefresh,
-                                            shape = CircleShape,
-                                            border = BorderStroke(0.7.dp, VoxPalette.Divider),
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                        ) {
-                                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = VoxPalette.TextPrimary, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("Refresh", color = VoxPalette.TextPrimary)
-                                        }
+                                    OutlinedButton(
+                                        onClick = { showManageSheet = true },
+                                        shape = CircleShape,
+                                        border = BorderStroke(0.7.dp, VoxPalette.Divider),
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = VoxPalette.TextPrimary, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Add Channel", color = VoxPalette.TextPrimary)
                                     }
                                 }
                             }
@@ -499,8 +597,36 @@ fun SubscriptionsScreen(
                     items(filteredFeed, key = { "sv_${it.videoUrl.ifBlank { it.id }}" }) { video ->
                         SubscriptionVideoCard(
                             video = video,
-                            onClick = { onOpenVideoUrl(video.videoUrl, video.title) },
-                            onDownload = { onDownloadVideoUrl(video.videoUrl, video.title) },
+                            onClick = {
+                                scope.launch {
+                                    LocalWatchSignalsStore.recordOpen(
+                                        channelId = video.channelId,
+                                        channelName = video.channelName,
+                                        topic = LocalWatchSignalsStore.inferTopicKey(video),
+                                    )
+                                }
+                                onOpenVideoUrl(video.videoUrl, video.title)
+                            },
+                            onDownload = {
+                                scope.launch {
+                                    LocalWatchSignalsStore.recordOpen(
+                                        channelId = video.channelId,
+                                        channelName = video.channelName,
+                                        topic = LocalWatchSignalsStore.inferTopicKey(video),
+                                    )
+                                }
+                                onDownloadVideoUrl(video.videoUrl, video.title)
+                            },
+                            onSkip = {
+                                scope.launch {
+                                    LocalWatchSignalsStore.recordSkip(
+                                        channelId = video.channelId,
+                                        channelName = video.channelName,
+                                        topic = LocalWatchSignalsStore.inferTopicKey(video),
+                                    )
+                                    onShowMessage("Showing less from ${video.channelName.ifBlank { "this channel" }}")
+                                }
+                            },
                             modifier = Modifier.padding(horizontal = 18.dp),
                         )
                     }
@@ -534,17 +660,17 @@ fun SubscriptionsScreen(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         color = VoxPalette.TextPrimary,
                     )
-                    if (accountProfile != null) {
-                        FilledTonalButton(
-                            onClick = onSyncSubscriptionsNow,
-                            enabled = !isSyncingAccount,
-                            shape = CircleShape,
-                            modifier = Modifier.heightIn(min = 48.dp),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isSyncingAccount) "Syncing…" else "Sync Google")
-                        }
+                    FilledTonalButton(
+                        onClick = launchImportPicker,
+                        enabled = !isImporting,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("sub_manage_import_btn"),
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import")
                     }
                 }
 
@@ -602,6 +728,35 @@ fun SubscriptionsScreen(
                     }
                 }
 
+                if (watchSignals.channels.isNotEmpty() || watchSignals.topics.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Local ranking: ${watchSignals.channels.size} channel signals",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = VoxPalette.TextSecondary,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch {
+                                    LocalWatchSignalsStore.resetSignals()
+                                    onShowMessage("Local ranking signals cleared")
+                                }
+                            },
+                            shape = CircleShape,
+                            border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("sub_reset_signals_btn"),
+                        ) {
+                            Text("Reset Ranking", color = VoxPalette.TextPrimary, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+
                 HorizontalDivider(color = VoxPalette.Divider, thickness = 0.6.dp)
 
                 if (snapshot.channels.isEmpty()) {
@@ -633,8 +788,8 @@ fun SubscriptionsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (ch.source == SubscribedChannel.SOURCE_GOOGLE_SYNC) {
-                                        "Synced from Google"
+                                    text = if (ch.source == SubscribedChannel.SOURCE_IMPORTED) {
+                                        ch.handle ?: "Imported locally"
                                     } else {
                                         ch.handle ?: "Followed locally"
                                     },
@@ -761,6 +916,7 @@ private fun SubscriptionVideoCard(
     video: SubscriptionVideoItem,
     onClick: () -> Unit,
     onDownload: () -> Unit,
+    onSkip: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -818,9 +974,9 @@ private fun SubscriptionVideoCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(12.dp),
+                    .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ChannelCircleAvatar(
                     avatarUrl = video.channelAvatarUrl,
@@ -849,6 +1005,17 @@ private fun SubscriptionVideoCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+                IconButton(
+                    onClick = onSkip,
+                    modifier = Modifier.testTag("sub_video_skip_${video.id.hashCode()}"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ThumbDownOffAlt,
+                        contentDescription = "Show less from ${video.channelName}",
+                        tint = VoxPalette.TextSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
                 IconButton(
                     onClick = onDownload,

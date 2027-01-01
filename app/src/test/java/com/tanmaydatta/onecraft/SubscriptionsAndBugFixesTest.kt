@@ -3,7 +3,9 @@ package com.tanmaydatta.onecraft
 import com.tanmaydatta.onecraft.data.model.MediaSource
 import com.tanmaydatta.onecraft.data.model.MediaTrack
 import com.tanmaydatta.onecraft.data.model.MediaType
+import com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore
 import com.tanmaydatta.onecraft.data.subscriptions.SubscribedChannel
+import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionImporter
 import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionVideoItem
 import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore
 import com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsSnapshot
@@ -107,7 +109,7 @@ class SubscriptionsAndBugFixesTest {
     }
 
     @Test
-    fun subscriptionsJsonStoreRoundTripsWithoutRoom() = runTest {
+    fun subscriptionsJsonStoreRoundTripsAndMergesImportsWithoutRoom() = runTest {
         val tempFile = File.createTempFile("subscriptions_test", ".json").apply { deleteOnExit() }
         SubscriptionsJsonStore.initForFile(tempFile)
 
@@ -135,7 +137,6 @@ class SubscriptionsAndBugFixesTest {
             isMusicVideo = true,
         )
         SubscriptionsJsonStore.updateFeedVideos(listOf(video), refreshedAtMs = 3000L)
-        SubscriptionsJsonStore.setBrowseLocallyDismissedPrompt(true)
 
         // Reload straight from disk to prove JSON persistence
         SubscriptionsJsonStore.reload()
@@ -145,24 +146,121 @@ class SubscriptionsAndBugFixesTest {
         assertTrue(loaded.isFollowing("UC_LOCAL_1"))
         assertEquals(1, loaded.videos.size)
         assertEquals("Acoustic Session", loaded.videos.first().title)
-        assertTrue(loaded.browseLocallyDismissedPrompt)
 
-        // Google sync replaces only google_sync channels and preserves local ones
-        val syncedCh = SubscribedChannel(
-            id = "UC_SYNC_1",
-            name = "Synced Music Channel",
-            source = SubscribedChannel.SOURCE_GOOGLE_SYNC,
+        // Merging imported channels adds new ones and deduplicates existing ones
+        val added = SubscriptionsJsonStore.mergeChannels(
+            listOf(
+                SubscribedChannel(id = "UC_LOCAL_1", name = "Local Creator", source = SubscribedChannel.SOURCE_IMPORTED),
+                SubscribedChannel(id = "UC_IMPORTED_1", name = "Imported Music Channel", source = SubscribedChannel.SOURCE_IMPORTED),
+            )
         )
-        SubscriptionsJsonStore.replaceGoogleSyncedChannels(listOf(syncedCh))
+        assertEquals(1, added)
         assertEquals(2, SubscriptionsJsonStore.state.value.channels.size)
-
-        // Sign out clears only google_sync channels
-        SubscriptionsJsonStore.clearSyncedAccountData()
-        assertEquals(1, SubscriptionsJsonStore.state.value.channels.size)
-        assertEquals("UC_LOCAL_1", SubscriptionsJsonStore.state.value.channels.first().id)
+        assertTrue(SubscriptionsJsonStore.state.value.browseLocallyDismissedPrompt)
 
         // Unfollow removes channel and its cached videos
         SubscriptionsJsonStore.unfollowChannel("UC_LOCAL_1")
-        assertEquals(SubscriptionsSnapshot(browseLocallyDismissedPrompt = false), SubscriptionsJsonStore.state.value.copy(lastRefreshedMs = 0L))
+        SubscriptionsJsonStore.unfollowChannel("UC_IMPORTED_1")
+        assertEquals(
+            SubscriptionsSnapshot(browseLocallyDismissedPrompt = true),
+            SubscriptionsJsonStore.state.value.copy(lastRefreshedMs = 0L),
+        )
+    }
+
+    @Test
+    fun subscriptionImporterParsesNewPipeLibreTubeYouTubeAndOpml() {
+        val newPipeJson = """
+            {
+              "app_version": "0.27.1",
+              "subscriptions": [
+                {"service_id": 0, "url": "https://www.youtube.com/channel/UC1234567890123456789012", "name": "Tiny Desk"},
+                {"service_id": 1, "url": "https://soundcloud.com/ignored", "name": "Ignored SoundCloud"}
+              ]
+            }
+        """.trimIndent()
+        val np = SubscriptionImporter.parse(newPipeJson)
+        assertEquals("NewPipe JSON", np.formatName)
+        assertEquals(1, np.channels.size)
+        assertEquals("UC1234567890123456789012", np.channels.first().id)
+        assertEquals("Tiny Desk", np.channels.first().name)
+        assertEquals(1, np.skippedCount)
+
+        val libreTubeJson = """
+            [
+              {"url": "https://www.youtube.com/@lofigirl", "name": "Lofi Girl", "avatar": "https://img/lofi.jpg"}
+            ]
+        """.trimIndent()
+        val lt = SubscriptionImporter.parse(libreTubeJson)
+        assertEquals(1, lt.channels.size)
+        assertEquals("@lofigirl", lt.channels.first().handle)
+        assertEquals("https://img/lofi.jpg", lt.channels.first().avatarUrl)
+
+        val takeoutJson = """
+            [
+              {
+                "snippet": {
+                  "title": "KEXP",
+                  "resourceId": {"channelId": "UC3I2GFN_F8WudD_2jUZbojA"}
+                }
+              }
+            ]
+        """.trimIndent()
+        val yt = SubscriptionImporter.parse(takeoutJson)
+        assertEquals("YouTube Takeout JSON", yt.formatName)
+        assertEquals(1, yt.channels.size)
+        assertEquals("UC3I2GFN_F8WudD_2jUZbojA", yt.channels.first().id)
+        assertEquals("KEXP", yt.channels.first().name)
+
+        // Intentionally includes unescaped '&' to verify regex fallback works on real-world exports
+        val opml = """
+            <opml version="1.1">
+              <body>
+                <outline text="Indie Folk & Chill" title="Indie Folk & Chill" type="rss"
+                  xmlUrl="https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdef1234567890123456" />
+              </body>
+            </opml>
+        """.trimIndent()
+        val op = SubscriptionImporter.parse(opml)
+        assertEquals("OPML", op.formatName)
+        assertEquals(1, op.channels.size)
+        assertEquals("UCabcdef1234567890123456", op.channels.first().id)
+        assertEquals("Indie Folk & Chill", op.channels.first().name)
+    }
+
+    @Test
+    fun localWatchSignalsStoreRanksWatchedChannelsAboveSkipped() = runTest {
+        val tempFile = File.createTempFile("watch_signals_test", ".json").apply { deleteOnExit() }
+        LocalWatchSignalsStore.initForFile(tempFile)
+        LocalWatchSignalsStore.resetSignals()
+
+        val now = 1_000_000_000L
+        val favVideo = SubscriptionVideoItem(
+            id = "v1",
+            channelId = "UC_FAV",
+            channelName = "Fav Artist",
+            title = "Live Acoustic",
+            videoUrl = "https://youtube.com/watch?v=v1",
+            publishedAtMs = now - 36_000_000L, // older (10h ago)
+            isMusicVideo = true,
+        )
+        val skippedVideo = SubscriptionVideoItem(
+            id = "v2",
+            channelId = "UC_SKIP",
+            channelName = "Skipped Channel",
+            title = "Random Upload",
+            videoUrl = "https://youtube.com/watch?v=v2",
+            publishedAtMs = now - 3_600_000L, // newer (1h ago)
+            isMusicVideo = false,
+        )
+
+        LocalWatchSignalsStore.recordOpen(channelId = "UC_FAV", channelName = "Fav Artist", topic = "music", nowMs = now)
+        LocalWatchSignalsStore.recordWatchDuration(channelId = "UC_FAV", durationMs = 15 * 60_000L, nowMs = now)
+        LocalWatchSignalsStore.recordSkip(channelId = "UC_SKIP", channelName = "Skipped Channel", topic = "video")
+        LocalWatchSignalsStore.recordSkip(channelId = "UC_SKIP", channelName = "Skipped Channel", topic = "video")
+
+        LocalWatchSignalsStore.reload()
+        val ranked = LocalWatchSignalsStore.state.value.rankVideos(listOf(skippedVideo, favVideo), nowMs = now)
+        assertEquals("v1", ranked.first().id)
+        assertEquals(listOf("uc_fav"), LocalWatchSignalsStore.state.value.topWatchedChannelNames(1))
     }
 }
