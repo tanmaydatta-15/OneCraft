@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dark mode iOS-style Liquid Glass floating dock (32dp capsule, inner rim highlight) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Crisp 1dp inner rim highlight (rgba(255,255,255,0.28) top -> rgba(255,255,255,0.06) bottom) -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="32dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#0FFFFFFF"
+                android:startColor="#47FFFFFF" />
+        </shape>
+    </item>
+    <!-- Translucent dark glass fill rgba(24,24,28,0.52) -->
+    <item
+        android:bottom="1dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="31dp" />
+            <solid android:color="#8518181C" />
+        </shape>
+    </item>
+</layer-list>

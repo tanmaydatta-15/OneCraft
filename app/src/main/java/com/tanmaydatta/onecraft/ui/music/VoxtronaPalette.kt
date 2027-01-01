@@ -110,8 +110,11 @@ data class VoxDockTabItem(
 )
 
 /**
- * Translucent floating pill bottom dock with tabs in exact order
- * (`Home` -> `Radio` -> `Replay` -> `Library`) plus a detached circular `Search` orb.
+ * True iOS-style frosted Liquid Glass floating bottom dock:
+ * - `16dp` bottom margin (+ nav bar insets), `16dp` horizontal margin, `32dp` full capsule radius
+ * - Real Android 12+ RenderEffect blur backdrop (`liquidGlassDockSurface`)
+ * - Smooth sliding translucent capsule highlight behind the selected tab (`Home`, `Subscriptions`, `You`)
+ * - Matching Liquid Glass circular Search orb (no mismatched opaque button)
  */
 @Composable
 fun VoxGlassDock(
@@ -122,100 +125,122 @@ fun VoxGlassDock(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = VoxPalette.IsDark
+    val dockShape = RoundedCornerShape(32.dp)
+    val activeCapsuleColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    val activeContentColor = if (isDark) YouTubeTokens.TitleDark else YouTubeTokens.TitleLight
+    val inactiveContentColor = if (isDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.58f)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Main translucent floating pill dock
-        Surface(
+        // Main Liquid Glass capsule dock
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .heightIn(min = 64.dp),
-            shape = CircleShape,
-            color = VoxPalette.GlassPillFill,
-            border = BorderStroke(0.8.dp, VoxPalette.GlassBorder),
-            shadowElevation = 18.dp,
+                .height(62.dp)
+                .liquidGlassDockSurface(shape = dockShape, isDark = isDark)
+                .padding(horizontal = 5.dp, vertical = 5.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
+            androidx.compose.foundation.layout.BoxWithConstraints(
+                modifier = Modifier.fillMaxSize(),
             ) {
-                tabs.forEachIndexed { index, tab ->
-                    val selected = index == selectedIndex
-                    val tint by animateColorAsState(
-                        targetValue = if (selected) VoxPalette.Accent else VoxPalette.TextPrimary.copy(alpha = 0.78f),
-                        animationSpec = spring(stiffness = 500f),
-                        label = "dockTint_${tab.id}",
-                    )
-                    val bgColor by animateColorAsState(
-                        targetValue = if (selected) VoxPalette.ActiveTabPill else Color.Transparent,
-                        animationSpec = spring(stiffness = 500f),
-                        label = "dockBg_${tab.id}",
-                    )
-                    Column(
+                val tabCount = tabs.size.coerceAtLeast(1)
+                val tabWidth = maxWidth / tabCount
+                val clampedIndex = selectedIndex.coerceIn(0, tabCount - 1)
+                val indicatorOffset by androidx.compose.animation.core.animateDpAsState(
+                    targetValue = tabWidth * clampedIndex,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                    label = "liquidDockSlide",
+                )
+
+                // Smooth sliding translucent capsule highlight behind active tab
+                if (selectedIndex in tabs.indices) {
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 52.dp)
-                            .clip(CircleShape)
-                            .background(bgColor)
-                            .clickable(onClick = { onSelect(index) })
-                            .padding(vertical = 6.dp, horizontal = 2.dp)
-                            .testTag(tab.testTag),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = tint,
-                            modifier = Modifier.size(22.dp),
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = tab.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 10.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                letterSpacing = 0.sp,
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(27.dp))
+                            .background(activeCapsuleColor)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.65f),
+                                shape = RoundedCornerShape(27.dp),
                             ),
-                            color = tint,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        val selected = index == selectedIndex
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) activeContentColor else inactiveContentColor,
+                            animationSpec = spring(stiffness = 460f),
+                            label = "dockTint_${tab.id}",
                         )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(27.dp))
+                                .clickable(onClick = { onSelect(index) })
+                                .padding(horizontal = 4.dp)
+                                .testTag(tab.testTag),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.label,
+                                tint = tint,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = tab.label,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    letterSpacing = 0.sp,
+                                ),
+                                color = tint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
         }
 
-        // Detached circular Search button
-        Surface(
-            onClick = onSearch,
+        // Matching Liquid Glass circular Search orb
+        Box(
             modifier = Modifier
                 .size(62.dp)
-                .testTag("nav_tab_search"),
-            shape = CircleShape,
-            color = if (searchSelected) VoxPalette.Accent else VoxPalette.GlassPillFill,
-            border = BorderStroke(
-                width = 0.8.dp,
-                color = if (searchSelected) VoxPalette.Accent.copy(alpha = 0.7f) else VoxPalette.GlassBorder,
-            ),
-            shadowElevation = 18.dp,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = if (searchSelected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
-                    modifier = Modifier.size(25.dp),
+                .liquidGlassDockSurface(shape = CircleShape, isDark = isDark)
+                .then(
+                    if (searchSelected) Modifier.background(VoxPalette.Accent.copy(alpha = 0.85f), CircleShape)
+                    else Modifier
                 )
-            }
+                .clickable(onClick = onSearch)
+                .testTag("nav_tab_search"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = "Search",
+                tint = if (searchSelected) VoxPalette.OnAccent else activeContentColor,
+                modifier = Modifier.size(25.dp),
+            )
         }
     }
 }

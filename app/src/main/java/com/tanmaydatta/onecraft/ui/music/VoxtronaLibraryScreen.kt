@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Mic
@@ -91,6 +92,9 @@ fun VoxtronaLibraryScreen(
     onOpenSmartPlaylist: (SmartPlaylistItem) -> Unit = {},
     onPlayTracks: (MediaTrack, List<MediaTrack>) -> Unit,
     playlistCoverVersion: Int = 0,
+    onOpenBrowser: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    activeDownloadsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -130,8 +134,8 @@ fun VoxtronaLibraryScreen(
             .testTag("vox_library_screen"),
     ) {
         VoxTopHeader(
-            title = "Library",
-            subtitle = "${audioTracks.size} songs • ${playlists.size} playlists",
+            title = "You",
+            subtitle = "${audioTracks.size} songs • ${playlists.size} playlists • Tools & Downloads",
             onOpenDownloader = onOpenDownloader,
             onOpenPdf = onOpenPdf,
             onOpenSettings = onOpenSettings,
@@ -139,9 +143,93 @@ fun VoxtronaLibraryScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // Quick access row inside You tab for Browser (Stream Detector) & Downloads Manager
+            item(key = "you_browser_downloads_row") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Surface(
+                        onClick = onOpenBrowser,
+                        shape = RoundedCornerShape(16.dp),
+                        color = VoxPalette.Card,
+                        border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("you_open_browser_tile"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                tint = VoxPalette.Accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Browser",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = VoxPalette.TextPrimary,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = "Stream detector",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VoxPalette.TextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        onClick = onOpenDownloader,
+                        shape = RoundedCornerShape(16.dp),
+                        color = VoxPalette.Card,
+                        border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("you_open_downloads_tile"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = VoxPalette.Accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Downloads",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = VoxPalette.TextPrimary,
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    text = if (activeDownloadsCount > 0) "$activeDownloadsCount active" else "Queue & history",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VoxPalette.TextSecondary,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             // Wide top Your Listening / Replay hero card
             item(key = "lib_replay_hero") {
                 Surface(

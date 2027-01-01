@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Light mode iOS-style Liquid Glass floating dock (32dp capsule, specular top/inner rim + outer hairline) -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Subtle outer hairline rgba(0,0,0,0.08) -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="32dp" />
+            <solid android:color="#14000000" />
+        </shape>
+    </item>
+    <!-- Crisp 1dp specular rim gradient (rgba(255,255,255,0.85) top -> rgba(255,255,255,0.20) bottom) -->
+    <item
+        android:bottom="0.75dp"
+        android:left="0.75dp"
+        android:right="0.75dp"
+        android:top="0.75dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="31.25dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#33FFFFFF"
+                android:startColor="#D9FFFFFF" />
+        </shape>
+    </item>
+    <!-- Translucent glass fill rgba(255,255,255,0.58) -->
+    <item
+        android:bottom="1.75dp"
+        android:left="1.75dp"
+        android:right="1.75dp"
+        android:top="1.75dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="30.25dp" />
+            <solid android:color="#94FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

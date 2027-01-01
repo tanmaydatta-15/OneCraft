@@ -102,6 +102,8 @@ fun SubscriptionsScreen(
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onOpenSearch: () -> Unit = {},
+    activeDownloadsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -211,34 +213,32 @@ fun SubscriptionsScreen(
         }
     }
 
-    Column(
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scrolledHeader by remember {
+        androidx.compose.runtime.derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(VoxPalette.Bg)
             .testTag("vox_subscriptions_screen"),
     ) {
-        VoxTopHeader(
-            title = "Subscriptions",
-            subtitle = if (snapshot.channels.isNotEmpty()) {
-                "${snapshot.channels.size} channels • Account-free local feed"
-            } else {
-                "Flow-style • No account required"
-            },
-            onOpenDownloader = onOpenDownloader,
-            onOpenPdf = onOpenPdf,
-            onOpenSettings = onOpenSettings,
-            onCustomize = { showManageSheet = true },
-        )
-
         PullToRefreshBox(
             isRefreshing = isRefreshing || isImporting,
             onRefresh = onRefresh,
             modifier = Modifier.fillMaxSize(),
         ) {
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(
+                    top = 92.dp,
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 // Flow-style Import Subscriptions card when list is empty and prompt not dismissed
                 if (snapshot.channels.isEmpty() && !snapshot.browseLocallyDismissedPrompt) {
@@ -411,42 +411,14 @@ fun SubscriptionsScreen(
                     }
                 }
 
-                // Category filter chips
+                // YouTube-style 8dp rounded-rectangle filter chips
                 item(key = "sub_filter_chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(SubscriptionFilters, key = { it }) { filter ->
-                            val selected = filter == selectedFilter
-                            Surface(
-                                onClick = { selectedFilter = filter },
-                                shape = CircleShape,
-                                color = if (selected) VoxPalette.Accent else VoxPalette.Card,
-                                border = BorderStroke(
-                                    0.6.dp,
-                                    if (selected) VoxPalette.Accent else VoxPalette.Divider,
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("sub_filter_${filter.lowercase(Locale.US).replace(" ", "_")}"),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = filter,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        ),
-                                        color = if (selected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    YouTubeChipRow(
+                        chips = SubscriptionFilters,
+                        selectedChip = selectedFilter,
+                        onSelect = { selectedFilter = it },
+                        testTagPrefix = "sub_filter",
+                    )
                 }
 
                 // Local Continue Watching shelf (strictly videos, never polluting Music Home)
@@ -595,8 +567,20 @@ fun SubscriptionsScreen(
                     }
                 } else {
                     items(filteredFeed, key = { "sv_${it.videoUrl.ifBlank { it.id }}" }) { video ->
-                        SubscriptionVideoCard(
-                            video = video,
+                        val meta = listOfNotNull(
+                            video.channelName.takeIf { it.isNotBlank() },
+                            video.publishedText.takeIf { it.isNotBlank() && !video.isLive }
+                                ?: formatRelativeTimeAgo(video.publishedAtMs).takeIf { it.isNotBlank() && !video.isLive },
+                            if (video.isMusicVideo) "Music Video" else null,
+                        ).joinToString(" · ")
+                        YouTubeFeedVideoCard(
+                            title = video.title,
+                            channelName = video.channelName,
+                            metadataLine = meta,
+                            thumbnailUrl = video.thumbnailUrl,
+                            avatarUrl = video.channelAvatarUrl,
+                            durationLabel = formatDuration(video.durationMs),
+                            isLive = video.isLive,
                             onClick = {
                                 scope.launch {
                                     LocalWatchSignalsStore.recordOpen(
@@ -617,7 +601,7 @@ fun SubscriptionsScreen(
                                 }
                                 onDownloadVideoUrl(video.videoUrl, video.title)
                             },
-                            onSkip = {
+                            onShowLess = {
                                 scope.launch {
                                     LocalWatchSignalsStore.recordSkip(
                                         channelId = video.channelId,
@@ -627,12 +611,21 @@ fun SubscriptionsScreen(
                                     onShowMessage("Showing less from ${video.channelName.ifBlank { "this channel" }}")
                                 }
                             },
-                            modifier = Modifier.padding(horizontal = 18.dp),
+                            testTag = "sub_video_card_${video.id.hashCode()}",
                         )
                     }
                 }
             }
         }
+
+        // Translucent frosted YouTube-style 56dp top bar floating over scrolling feed
+        YouTubeTopBar(
+            onSearch = onOpenSearch,
+            onOpenDownloads = onOpenDownloader,
+            activeDownloadsCount = activeDownloadsCount,
+            scrolled = scrolledHeader,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     if (showManageSheet) {

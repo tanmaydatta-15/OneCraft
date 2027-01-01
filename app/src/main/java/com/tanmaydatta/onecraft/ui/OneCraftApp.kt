@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Radio
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Radio
@@ -184,6 +186,9 @@ import com.tanmaydatta.onecraft.ui.music.VoxtronaHomeScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaLibraryScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaRadioScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaReplayScreen
+import com.tanmaydatta.onecraft.ui.maglev.MaglevBrowserScreen
+import com.tanmaydatta.onecraft.ui.maglev.MaglevDownloadsScreen
+import com.tanmaydatta.onecraft.data.maglev.MaglevDownloadEngine
 import com.tanmaydatta.onecraft.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.launch
 
@@ -195,6 +200,7 @@ enum class OneCraftTab(
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_tab_home"),
     SUBSCRIPTIONS(R.string.nav_subscriptions, Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions, "nav_tab_subscriptions"),
+    BROWSER(R.string.nav_browser, Icons.Rounded.Language, Icons.Outlined.Language, "nav_tab_browser"),
     RADIO(R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio, "nav_tab_radio"),
     REPLAY(R.string.nav_replay, Icons.Rounded.AutoGraph, Icons.Outlined.AutoGraph, "nav_tab_replay"),
     LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_tab_library"),
@@ -235,8 +241,13 @@ fun OneCraftApp(
     val sharedDownloaderUrl by viewModel.sharedDownloaderUrl.collectAsStateWithLifecycle()
     val pendingTabDeepLink by viewModel.pendingTabDeepLink.collectAsStateWithLifecycle()
 
-    val activeDownloadsCount = remember(downloads) {
-        downloads.count { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED }
+    val maglevEngine = remember(context) { MaglevDownloadEngine.getInstance(context) }
+    val maglevItems by maglevEngine.items.collectAsStateWithLifecycle()
+    val maglevActiveCount = remember(maglevItems) { maglevItems.count { it.state.isActive } }
+    var showLegacyMediaDownloader by rememberSaveable { mutableStateOf(false) }
+
+    val activeDownloadsCount = remember(downloads, maglevActiveCount) {
+        downloads.count { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED } + maglevActiveCount
     }
 
     OpenTuneBackendBridge.Bind(viewModel)
@@ -248,6 +259,7 @@ fun OneCraftApp(
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
     LaunchedEffect(sharedDownloaderUrl) {
         if (!sharedDownloaderUrl.isNullOrBlank()) {
+            showLegacyMediaDownloader = true
             currentTab = OneCraftTab.DOWNLOADER
         }
     }
@@ -466,7 +478,7 @@ fun OneCraftApp(
             testTag = OneCraftTab.SUBSCRIPTIONS.testTag,
         ),
         ChromeTab(
-            label = stringResource(OneCraftTab.LIBRARY.labelRes),
+            label = stringResource(R.string.nav_you),
             icon = OneCraftTab.LIBRARY.unselectedIcon,
             selectedIcon = OneCraftTab.LIBRARY.selectedIcon,
             testTag = OneCraftTab.LIBRARY.testTag,
@@ -475,7 +487,7 @@ fun OneCraftApp(
     val voxDockTabs = listOf(
         VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
         VoxDockTabItem("subscriptions", stringResource(OneCraftTab.SUBSCRIPTIONS.labelRes), OneCraftTab.SUBSCRIPTIONS.selectedIcon, OneCraftTab.SUBSCRIPTIONS.unselectedIcon, OneCraftTab.SUBSCRIPTIONS.testTag),
-        VoxDockTabItem("library", stringResource(OneCraftTab.LIBRARY.labelRes), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
+        VoxDockTabItem("you", stringResource(R.string.nav_you), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
     )
     val selectedDockIndex = when (currentTab) {
         OneCraftTab.HOME -> 0
@@ -726,6 +738,8 @@ fun OneCraftApp(
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
                                             onScanLocalMedia = { viewModel.rescanMediaStore() },
+                                            onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                            activeDownloadsCount = activeDownloadsCount,
                                         )
                                     }
 
@@ -757,6 +771,8 @@ fun OneCraftApp(
                                             onOpenPdf = { currentTab = OneCraftTab.PDF },
                                             onOpenSettings = { viewModel.openSettings(true) },
                                             onShowMessage = viewModel::showStatus,
+                                            onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                            activeDownloadsCount = activeDownloadsCount,
                                         )
                                     }
 
@@ -814,6 +830,9 @@ fun OneCraftApp(
                                             onOpenSmartPlaylist = { sp -> activeSmartPlaylist = sp },
                                             onPlayTracks = viewModel::playTrack,
                                             playlistCoverVersion = playlistCoverVersion,
+                                            onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                            onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                            activeDownloadsCount = activeDownloadsCount,
                                         )
                                     }
 
@@ -827,17 +846,42 @@ fun OneCraftApp(
                                         )
                                     }
 
-                                    OneCraftTab.DOWNLOADER -> SpotifyDownloaderScreen(
-                                        downloads = downloads,
+                                    OneCraftTab.BROWSER -> MaglevBrowserScreen(
+                                        engine = maglevEngine,
                                         contentPadding = tabContentPadding,
-                                        onEnqueueSpotifyTrack = viewModel::startSpotifyDownload,
-                                        onOpenDownloadsQueue = { viewModel.openDownloadsManager(true) },
+                                        onOpenDownloads = {
+                                            showLegacyMediaDownloader = false
+                                            currentTab = OneCraftTab.DOWNLOADER
+                                        },
+                                        onBackHome = { currentTab = OneCraftTab.HOME },
                                         onShowMessage = viewModel::showStatus,
-                                        initialSharedUrl = sharedDownloaderUrl,
-                                        onSharedUrlConsumed = viewModel::consumeSharedDownloaderUrl,
-                                        onConfigureDownload = { url -> viewModel.openDownloadSheet(url) },
                                         modifier = contentModifier,
                                     )
+
+                                    OneCraftTab.DOWNLOADER -> if (showLegacyMediaDownloader) {
+                                        Box(modifier = contentModifier) {
+                                            SpotifyDownloaderScreen(
+                                                downloads = downloads,
+                                                contentPadding = tabContentPadding,
+                                                onEnqueueSpotifyTrack = viewModel::startSpotifyDownload,
+                                                onOpenDownloadsQueue = { showLegacyMediaDownloader = false },
+                                                onShowMessage = viewModel::showStatus,
+                                                initialSharedUrl = sharedDownloaderUrl,
+                                                onSharedUrlConsumed = viewModel::consumeSharedDownloaderUrl,
+                                                onConfigureDownload = { url -> viewModel.openDownloadSheet(url) },
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        }
+                                    } else {
+                                        MaglevDownloadsScreen(
+                                            engine = maglevEngine,
+                                            contentPadding = tabContentPadding,
+                                            onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                            onOpenMediaDownloader = { showLegacyMediaDownloader = true },
+                                            onShowMessage = viewModel::showStatus,
+                                            modifier = contentModifier,
+                                        )
+                                    }
 
                                     OneCraftTab.TOOLS -> ToolsHubScreen(
                                         activeDownloadsCount = activeDownloadsCount,

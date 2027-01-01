@@ -865,4 +865,12 @@
     <string name="shortcut_search_long">Search Music &amp; URLs</string>
     <string name="qs_tile_play_pause_label">OneCraft Play</string>
     <string name="qs_tile_driving_mode_label">OneCraft Driving</string>
+    <string name="nav_browser">Browser</string>
+    <string name="nav_downloads_short">Downloads</string>
+    <string name="nav_subscriptions_short">Subs</string>
+    <string name="nav_you">You</string>
+    <string name="maglev_downloads_title">Downloads</string>
+    <string name="maglev_copied_link_cta">Copied link → Download</string>
+    <string name="maglev_add_download">Add download</string>
+    <string name="maglev_media_downloader_switch">Open media &amp; YouTube downloader</string>
 </resources>

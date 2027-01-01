@@ -104,6 +104,8 @@ private val EditorialGradients = listOf(
     listOf(Color(0xFFFF375F), Color(0xFF4A0D18)),
 )
 
+private val YouTubeHomeChips = listOf("All", "Videos", "Music", "Live", "Downloaded", "New to you")
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoxtronaHomeScreen(
@@ -114,13 +116,15 @@ fun VoxtronaHomeScreen(
     onOpenPdf: () -> Unit,
     onOpenSettings: () -> Unit,
     onScanLocalMedia: () -> Unit,
+    onOpenSearch: () -> Unit = {},
+    activeDownloadsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val compactHeader by remember {
-        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 72 }
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 24 }
     }
 
     val homePrefs = remember(context) {
@@ -149,9 +153,12 @@ fun VoxtronaHomeScreen(
     val regionLabel = remember(regionCode) { RegionResolver.labelFor(regionCode) }
     val downloadedKeys = remember(tracks) { OpenTuneBackendBridge.downloadedTrackKeys() }
 
+    val subSnapshot by com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.state.collectAsState()
+
     LaunchedEffect(Unit) {
         DiscoverFeedRepository.init(context)
         DiscoverFeedRepository.refreshIfStale()
+        com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(context)
     }
 
     val audioTracks = remember(tracks) {
@@ -202,22 +209,38 @@ fun VoxtronaHomeScreen(
         }
     }
 
-    Column(
+    val youtubeFeedVideos = remember(subSnapshot.videos, videoTracks, selectedMood, discoverState.shelves) {
+        val localAsFeed = videoTracks.map { tr ->
+            com.tanmaydatta.onecraft.data.subscriptions.SubscriptionVideoItem(
+                id = "local_${tr.id}",
+                channelId = tr.artist,
+                channelName = cleanArtistLabel(tr),
+                title = formatVideoDisplayTitle(tr.title),
+                videoUrl = tr.uriString,
+                thumbnailUrl = tr.artworkUriString ?: tr.uriString,
+                durationMs = tr.durationMs,
+                publishedAtMs = tr.lastPlayedAt.coerceAtLeast(tr.dateAdded),
+                publishedText = formatRelativeTimeAgo(tr.lastPlayedAt.coerceAtLeast(tr.dateAdded)),
+                isMusicVideo = tr.genre.contains("music", ignoreCase = true),
+            )
+        }
+        val combined = when (selectedMood) {
+            "Videos" -> (subSnapshot.videos.filter { !it.isLive && !it.isMusicVideo } + localAsFeed)
+            "Live" -> subSnapshot.videos.filter { it.isLive }
+            "Downloaded" -> localAsFeed
+            "Music" -> subSnapshot.videos.filter { it.isMusicVideo }
+            "New to you" -> (subSnapshot.videos.sortedByDescending { it.publishedAtMs } + localAsFeed)
+            else -> (subSnapshot.videos + localAsFeed)
+        }
+        combined.distinctBy { it.videoUrl.ifBlank { it.id } }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(VoxPalette.Bg)
             .testTag("vox_home_screen"),
     ) {
-        VoxTopHeader(
-            title = "Home",
-            subtitle = if (compactHeader) null else "Listen Now • $regionLabel",
-            onOpenDownloader = onOpenDownloader,
-            onOpenPdf = onOpenPdf,
-            onOpenSettings = onOpenSettings,
-            onCustomize = { showCustomizeSheet = true },
-            compact = compactHeader,
-        )
-
         PullToRefreshBox(
             isRefreshing = discoverState.isRefreshing,
             onRefresh = onRefresh,
@@ -226,47 +249,54 @@ fun VoxtronaHomeScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 24.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(
+                    top = 88.dp,
+                    bottom = contentPadding.calculateBottomPadding(),
+                ),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                // Mood filter chips
+                // YouTube-style 8dp rounded-rectangle filter chips
                 item(key = "mood_chips") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(HomeMoods, key = { it }) { mood ->
-                            val selected = mood == selectedMood
-                            Surface(
-                                onClick = { selectedMood = mood },
-                                shape = CircleShape,
-                                color = if (selected) VoxPalette.Accent else VoxPalette.Card,
-                                border = BorderStroke(
-                                    0.6.dp,
-                                    if (selected) VoxPalette.Accent else VoxPalette.Divider,
-                                ),
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("home_mood_${mood.lowercase(Locale.US)}"),
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = mood,
-                                        style = MaterialTheme.typography.labelLarge.copy(
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        ),
-                                        color = if (selected) VoxPalette.OnAccent else VoxPalette.TextPrimary,
-                                    )
+                    YouTubeChipRow(
+                        chips = YouTubeHomeChips,
+                        selectedChip = selectedMood,
+                        onSelect = { selectedMood = it },
+                        testTagPrefix = "home_mood",
+                    )
+                }
+
+                // Full-width edge-to-edge 16:9 YouTube-style video feed
+                if (youtubeFeedVideos.isNotEmpty() && selectedMood != "Music") {
+                    items(youtubeFeedVideos, key = { "yt_home_${it.id}_${it.videoUrl}" }) { video ->
+                        val localMatch = videoTracks.firstOrNull { "local_${it.id}" == video.id }
+                        val meta = listOfNotNull(
+                            video.channelName.takeIf { it.isNotBlank() },
+                            video.publishedText.takeIf { it.isNotBlank() && !video.isLive }
+                                ?: formatRelativeTimeAgo(video.publishedAtMs).takeIf { it.isNotBlank() && !video.isLive },
+                            if (video.isMusicVideo) "Music Video" else null,
+                        ).joinToString(" · ")
+                        YouTubeFeedVideoCard(
+                            title = video.title,
+                            channelName = video.channelName,
+                            metadataLine = meta,
+                            thumbnailUrl = video.thumbnailUrl,
+                            avatarUrl = video.channelAvatarUrl,
+                            durationLabel = formatDuration(video.durationMs),
+                            isLive = video.isLive,
+                            onClick = {
+                                if (localMatch != null) {
+                                    onPlayTrack(localMatch, videoTracks)
+                                } else {
+                                    onOpenDownloader()
                                 }
-                            }
-                        }
+                            },
+                            onDownload = if (localMatch == null) onOpenDownloader else null,
+                            testTag = "yt_home_card_${video.id.hashCode()}",
+                        )
                     }
                 }
 
-                // Dynamic ordered shelves
+                // Dynamic ordered shelves (Music, Regional Charts, Top Picks, etc.)
                 shelfOrder.filterNot { it in hiddenShelves }.forEach { shelfId ->
                     when (shelfId) {
                         HomeShelfId.TOP_PICKS -> item(key = "shelf_top_picks") {
@@ -463,6 +493,15 @@ fun VoxtronaHomeScreen(
                 }
             }
         }
+
+        // Translucent frosted YouTube-style 56dp top bar floating over scrolling feed
+        YouTubeTopBar(
+            onSearch = onOpenSearch,
+            onOpenDownloads = onOpenDownloader,
+            activeDownloadsCount = activeDownloadsCount,
+            scrolled = compactHeader,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     if (showCustomizeSheet) {
