@@ -33,7 +33,10 @@ android {
     targetSdk = 36
     versionCode = resolvedVersionCode
     versionName = resolvedVersionName
-    buildConfigField("long", "BUILD_TIMESTAMP_MS", "${System.currentTimeMillis()}L")
+    val resolvedBuildTimestampMs = (findProperty("buildTimestampMs") as String?)?.trim()?.toLongOrNull()
+      ?: System.getenv("BUILD_TIMESTAMP_MS")?.trim()?.toLongOrNull()
+      ?: 0L
+    buildConfigField("long", "BUILD_TIMESTAMP_MS", "${resolvedBuildTimestampMs}L")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     ndk {
@@ -175,6 +178,10 @@ dependencies {
   implementation(libs.okhttp)
   implementation(libs.jaudiotagger)
   implementation(libs.pdfbox.android)
+  implementation(libs.androidx.credentials)
+  implementation(libs.androidx.credentials.play.services.auth)
+  implementation(libs.googleid)
+  implementation(libs.play.services.auth)
   coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

@@ -1165,10 +1165,16 @@ class HybridExtractionRouter private constructor(private val context: Context) {
             val dest = File(req.workDir, "direct_${req.taskId}.$ext")
             downloadFileAccelerated(req.taskId, req.url, emptyMap(), dest, onProgress).getOrThrow()
             val isVideo = ext in setOf("mp4", "mkv", "webm", "mov")
+            val parsedArtist = if (baseName.contains(" - ")) {
+                baseName.substringBefore(" - ").trim()
+            } else ""
+            val parsedTitle = if (baseName.contains(" - ")) {
+                baseName.substringAfter(" - ").trim().ifBlank { baseName }
+            } else baseName
             HybridDownloadOutput(
                 file = dest,
-                title = baseName,
-                artist = "Direct Stream",
+                title = parsedTitle,
+                artist = parsedArtist,
                 extension = ext,
                 isVideo = isVideo,
                 route = ExtractionRoute.DIRECT_STREAM,

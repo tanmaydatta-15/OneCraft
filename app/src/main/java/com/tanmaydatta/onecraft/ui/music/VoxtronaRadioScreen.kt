@@ -84,8 +84,10 @@ fun VoxtronaRadioScreen(
     modifier: Modifier = Modifier,
 ) {
     val audioTracks = remember(tracks) { tracks.filter { it.mediaType == MediaType.AUDIO }.ifEmpty { tracks } }
-    val stationArt = remember(audioTracks) { audioTracks.filter { !it.artworkUriString.isNullOrBlank() }.take(4) }
-    val songStations = remember(audioTracks) { audioTracks.shuffled().take(10) }
+    val stationArt = remember(audioTracks) {
+        audioTracks.filter { !com.tanmaydatta.onecraft.ui.component.resolveTrackArtworkUri(it).isNullOrBlank() }.take(4)
+    }
+    val songStations = remember(audioTracks) { dedupeRadioStations(audioTracks).take(10) }
     val haptics = com.tanmaydatta.onecraft.ui.components.rememberHaptics()
 
     Column(
@@ -331,7 +333,7 @@ fun VoxtronaRadioScreen(
                                         },
                                 ) {
                                     VoxArtwork(
-                                        artworkUri = track.artworkUriString,
+                                        artworkUri = com.tanmaydatta.onecraft.ui.component.resolveTrackArtworkUri(track),
                                         artworkResId = track.artworkResId,
                                         contentDescription = "${track.title} station",
                                         size = 134.dp,
@@ -429,3 +431,56 @@ fun VoxtronaRadioScreen(
         }
     }
 }
+
+/**
+ * Deduplicates radio station seed songs by normalized title + artist (and title stem when one copy
+ * has placeholder/unknown artist like "Direct" or "OneCraft Audio"), keeping local files with the
+ * richest metadata and artwork first.
+ */
+internal fun dedupeRadioStations(tracks: List<MediaTrack>): List<MediaTrack> {
+    if (tracks.size <= 1) return tracks
+    fun normalize(raw: String): String = raw
+        .substringBeforeLast('.')
+        .lowercase(java.util.Locale.US)
+        .replace(Regex("""\[[^\]]*\]|\([^)]*\)"""), " ")
+        .replace(Regex("""[^a-z0-9]+"""), " ")
+        .trim()
+
+    fun qualityScore(track: MediaTrack): Int {
+        var score = 0
+        val uri = track.uriString.lowercase(java.util.Locale.US)
+        val isLocal = uri.startsWith("content://") || uri.startsWith("file://")
+        if (isLocal) score += 20
+        val artistKnown = !com.tanmaydatta.onecraft.ui.component.isUnknownArtistValue(track.artist)
+        if (artistKnown) score += 12
+        if (!track.artworkUriString.isNullOrBlank()) score += 8
+        if (track.artworkResId != null && track.artworkResId != 0) score += 4
+        if (track.album.isNotBlank() && !track.album.equals("Unknown Album", ignoreCase = true)) score += 3
+        if (track.playCount > 0) score += 2
+        return score
+    }
+
+    val ranked = tracks.sortedByDescending { qualityScore(it) }
+    val seenExact = HashSet<String>()
+    val seenTitleWithKnownArtist = HashSet<String>()
+    val seenTitleOnly = HashSet<String>()
+    val out = mutableListOf<MediaTrack>()
+
+    for (track in ranked) {
+        val normTitle = normalize(track.title)
+        if (normTitle.isBlank()) continue
+        val artistKnown = !com.tanmaydatta.onecraft.ui.component.isUnknownArtistValue(track.artist)
+        val normArtist = if (artistKnown) normalize(track.artist) else ""
+        val exactKey = "$normTitle|$normArtist"
+        if (exactKey in seenExact) continue
+        if (!artistKnown && normTitle in seenTitleWithKnownArtist) continue
+        if (normTitle in seenTitleOnly && !artistKnown) continue
+
+        seenExact += exactKey
+        seenTitleOnly += normTitle
+        if (artistKnown) seenTitleWithKnownArtist += normTitle
+        out += track
+    }
+    return out
+}
+

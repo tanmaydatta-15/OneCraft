@@ -64,7 +64,8 @@ sealed class TagSaveResult {
         val updatedTags: EditableAudioTags,
         val updatedArtworkUri: String?,
         val writtenToFile: Boolean,
-        val renamedFilePath: String? = null
+        val renamedFilePath: String? = null,
+        val deferredForActivePlayback: Boolean = false
     ) : TagSaveResult()
 
     data class NeedsWritePermission(val intentSender: IntentSender) : TagSaveResult()
@@ -163,9 +164,12 @@ object AudioMetadataEngine {
                 true to renamedPath
             }
             "content" -> {
-                context.contentResolver.openOutputStream(trackUri, "wt")?.use { out ->
+                val outStream = runCatching { context.contentResolver.openOutputStream(trackUri, "rwt") }.getOrNull()
+                    ?: context.contentResolver.openOutputStream(trackUri, "wt")
+                    ?: return false to null
+                outStream.use { out ->
                     fileToWrite.inputStream().use { input -> input.copyTo(out) }
-                } ?: return false to null
+                }
 
                 val cleanTitle = sanitizeFileNameSegment(tags.title)
                 val cleanArtist = sanitizeFileNameSegment(tags.artist)
@@ -179,6 +183,9 @@ object AudioMetadataEngine {
                         put(MediaStore.Audio.Media.TITLE, tags.title.trim())
                         if (tags.artist.isNotBlank()) put(MediaStore.Audio.Media.ARTIST, tags.artist.trim())
                         if (tags.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, tags.album.trim())
+                        tags.year.trim().toIntOrNull()?.takeIf { it in 1900..2100 }?.let {
+                            put(MediaStore.Audio.Media.YEAR, it)
+                        }
                         if (desiredDisplayName != null) {
                             put(MediaStore.MediaColumns.DISPLAY_NAME, desiredDisplayName)
                         }
@@ -772,7 +779,8 @@ object AudioMetadataEngine {
                     updatedTags = tags,
                     updatedArtworkUri = resolvedArtworkUri,
                     writtenToFile = false,
-                    renamedFilePath = null
+                    renamedFilePath = null,
+                    deferredForActivePlayback = true
                 )
             }
 

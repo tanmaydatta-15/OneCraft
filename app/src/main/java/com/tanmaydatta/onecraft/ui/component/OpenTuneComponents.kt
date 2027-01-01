@@ -244,7 +244,7 @@ fun stripCodecSuffixes(raw: String): String {
     return s.trim()
 }
 
-private fun isUnknownArtistValue(raw: String): Boolean {
+fun isUnknownArtistValue(raw: String): Boolean {
     val norm = raw.trim().lowercase(Locale.US)
     return norm.isBlank() ||
         norm == "unknown" ||
@@ -253,7 +253,11 @@ private fun isUnknownArtistValue(raw: String): Boolean {
         norm == "local audio" ||
         norm == "local video" ||
         norm == "onecraft download" ||
-        norm == "onecraft video"
+        norm == "onecraft video" ||
+        norm == "onecraft audio" ||
+        norm == "direct" ||
+        norm == "direct stream" ||
+        norm == "direct link"
 }
 
 private fun normalizedTrackStemKey(raw: String): String =
@@ -304,17 +308,37 @@ fun dedupeMediaTracks(input: List<MediaTrack>): List<MediaTrack> {
     return result
 }
 
+private fun findCachedDiscoverMatch(title: String): com.tanmaydatta.onecraft.data.sources.DiscoverTrack? {
+    val targetKey = normalizedTrackStemKey(title)
+    if (targetKey.isBlank()) return null
+    val shelves = runCatching {
+        com.tanmaydatta.onecraft.data.sources.DiscoverFeedRepository.state.value.shelves
+    }.getOrNull() ?: return null
+    for (shelf in shelves) {
+        val hit = shelf.tracks.firstOrNull { normalizedTrackStemKey(it.title) == targetKey }
+        if (hit != null) return hit
+    }
+    return null
+}
+
+fun resolveTrackArtworkUri(track: MediaTrack): String? {
+    val existing = track.artworkUriString?.trim()
+    if (!existing.isNullOrBlank()) return existing
+    return findCachedDiscoverMatch(track.title)?.artworkUrl?.takeIf { it.isNotBlank() }
+}
+
 fun cleanArtistLabel(track: MediaTrack): String {
     val raw = stripCodecSuffixes(track.artist)
-    val missing = isUnknownArtistValue(raw)
-    if (!missing) return raw
+    if (!isUnknownArtistValue(raw)) return raw
     val title = track.title.trim()
     if (title.contains(" - ")) {
         val candidate = title.substringBefore(" - ")
             .replace(Regex("""^(?i)(spotidown\.app|ytmp3|y2mate)\s*[-_]\s*"""), "")
             .trim()
-        if (candidate.isNotBlank()) return candidate
+        if (candidate.isNotBlank() && !isUnknownArtistValue(candidate)) return candidate
     }
+    val chartMatch = findCachedDiscoverMatch(title)?.artist?.trim()
+    if (!chartMatch.isNullOrBlank() && !isUnknownArtistValue(chartMatch)) return chartMatch
     return if (track.mediaType == MediaType.VIDEO) "Local Video" else "Local Audio"
 }
 

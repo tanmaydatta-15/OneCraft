@@ -86,12 +86,12 @@ object OpenTuneBackendBridge {
             onStatus = onStatus,
         )
         val vm = attachedViewModel
-        if (vm != null && outcome.needsWritePermission == null && outcome.writtenToFile) {
+        if (vm != null && outcome.matchedOnline && outcome.needsWritePermission == null) {
             vm.onTagEditorSaved(
                 track = track,
                 tags = outcome.tags,
                 updatedArtworkUri = outcome.artworkUri,
-                writtenToFile = true,
+                writtenToFile = outcome.writtenToFile,
                 renamedFilePath = outcome.renamedFilePath,
             )
         }
@@ -149,14 +149,22 @@ object OpenTuneBackendBridge {
 
     fun requestDownload(song: Song): Boolean {
         val vm = attachedViewModel ?: return false
-        val candidateUrl = song.playbackSourceId?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: if (com.tanmaydatta.onecraft.data.isYouTubeId(song.videoId)) {
-                "https://www.youtube.com/watch?v=${song.videoId}"
-            } else {
-                ""
-            }
-        val target = candidateUrl.ifBlank { "${song.title} ${song.artist}".trim() }
-        quickDownloadUrl(vm, target, customTitle = song.title.takeIf { it.isNotBlank() })
+        if (song.resolveTrack(vm.allTracks.value) != null) {
+            vm.showStatus("Already in your library")
+            return true
+        }
+        val candidateUrl = song.playbackSourceId?.takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        } ?: if (com.tanmaydatta.onecraft.data.isYouTubeId(song.videoId)) {
+            "https://www.youtube.com/watch?v=${song.videoId}"
+        } else {
+            ""
+        }
+        if (candidateUrl.isNotBlank()) {
+            quickDownloadUrl(vm, candidateUrl, customTitle = song.title.takeIf { it.isNotBlank() })
+        } else {
+            vm.openDownloadSheet("${song.title} ${song.artist}".trim())
+        }
         return true
     }
 
@@ -167,25 +175,42 @@ object OpenTuneBackendBridge {
 
     fun playDiscoverTrack(track: com.tanmaydatta.onecraft.data.sources.DiscoverTrack) {
         val vm = attachedViewModel ?: return
-        val local = vm.allTracks.value.firstOrNull {
-            it.title.equals(track.title, ignoreCase = true) &&
-                it.artist.equals(track.artist, ignoreCase = true)
+        val normTitle = track.title.trim().lowercase(Locale.US)
+        val local = vm.allTracks.value.firstOrNull { candidate ->
+            val candidateTitle = candidate.title.trim().lowercase(Locale.US)
+            val titleMatch = candidateTitle == normTitle ||
+                candidateTitle.substringBeforeLast('.').trim() == normTitle
+            if (!titleMatch) return@firstOrNull false
+            val candidateArtistUnknown = com.tanmaydatta.onecraft.ui.component.isUnknownArtistValue(candidate.artist)
+            candidateArtistUnknown ||
+                candidate.artist.equals(track.artist, ignoreCase = true) ||
+                candidate.artist.contains(track.artist, ignoreCase = true) ||
+                track.artist.contains(candidate.artist, ignoreCase = true)
         }
         if (local != null) {
             vm.playTrack(local, vm.allTracks.value)
             return
         }
         val queryUrl = track.sourceUrl?.takeIf {
-            it.contains("youtube.com", ignoreCase = true) || it.contains("youtu.be", ignoreCase = true)
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
         }
-        quickDownloadUrl(vm, queryUrl ?: "${track.title} ${track.artist}".trim(), customTitle = track.title.takeIf { it.isNotBlank() })
+        if (queryUrl != null) {
+            quickDownloadUrl(vm, queryUrl, customTitle = track.title.takeIf { it.isNotBlank() })
+        } else {
+            vm.openDownloadSheet("${track.title} ${track.artist}".trim())
+        }
     }
 
     fun downloadDiscoverTrack(track: com.tanmaydatta.onecraft.data.sources.DiscoverTrack) {
         val vm = attachedViewModel ?: return
-        val target = track.sourceUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
-            ?: "${track.title} ${track.artist}".trim()
-        quickDownloadUrl(vm, target, customTitle = track.title.takeIf { it.isNotBlank() })
+        val targetUrl = track.sourceUrl?.takeIf {
+            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+        }
+        if (targetUrl != null) {
+            quickDownloadUrl(vm, targetUrl, customTitle = track.title.takeIf { it.isNotBlank() })
+        } else {
+            vm.openDownloadSheet("${track.title} ${track.artist}".trim())
+        }
     }
 
     fun downloadedTrackKeys(): Set<String> {

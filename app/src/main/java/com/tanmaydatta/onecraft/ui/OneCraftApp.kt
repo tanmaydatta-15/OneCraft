@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.PictureAsPdf
 import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
@@ -69,6 +70,7 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Subscriptions
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -177,11 +179,13 @@ import com.tanmaydatta.onecraft.ui.studio.PdfStudioInitialAction
 import com.tanmaydatta.onecraft.ui.music.VoxDockTabItem
 import com.tanmaydatta.onecraft.ui.music.VoxGlassDock
 import com.tanmaydatta.onecraft.ui.music.VoxMiniPlayerPill
+import com.tanmaydatta.onecraft.ui.music.SubscriptionsScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaHomeScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaLibraryScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaRadioScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaReplayScreen
 import com.tanmaydatta.onecraft.ui.theme.rememberArtworkPalette
+import kotlinx.coroutines.launch
 
 enum class OneCraftTab(
     val labelRes: Int,
@@ -190,6 +194,7 @@ enum class OneCraftTab(
     val testTag: String
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_tab_home"),
+    SUBSCRIPTIONS(R.string.nav_subscriptions, Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions, "nav_tab_subscriptions"),
     RADIO(R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio, "nav_tab_radio"),
     REPLAY(R.string.nav_replay, Icons.Rounded.AutoGraph, Icons.Outlined.AutoGraph, "nav_tab_replay"),
     LIBRARY(R.string.nav_library, Icons.Rounded.LibraryMusic, Icons.Outlined.LibraryMusic, "nav_tab_library"),
@@ -235,6 +240,50 @@ fun OneCraftApp(
     }
 
     OpenTuneBackendBridge.Bind(viewModel)
+    val appScope = androidx.compose.runtime.rememberCoroutineScope()
+    val googleProfile by com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.profile.collectAsStateWithLifecycle()
+    val isGoogleSyncing by com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.isSyncing.collectAsStateWithLifecycle()
+    val youtubeAuthLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        val activity = context as? android.app.Activity ?: return@rememberLauncherForActivityResult
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            appScope.launch {
+                when (val outcome = com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.handleAuthorizationIntentResult(activity, result.data)) {
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Success ->
+                        viewModel.showStatus("Synced ${outcome.channelCount} YouTube subscriptions")
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Error ->
+                        viewModel.showStatus(outcome.message)
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.NeedsAuthorization -> Unit
+                }
+            }
+        } else {
+            viewModel.showStatus("YouTube permission cancelled")
+        }
+    }
+    LaunchedEffect(Unit) {
+        com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(context)
+        com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.init(context)
+    }
+    val triggerGoogleSignInAndSync: () -> Unit = {
+        val activity = context as? android.app.Activity
+        if (activity == null) {
+            viewModel.showStatus("Sign-In requires an active screen")
+        } else {
+            appScope.launch {
+                when (val outcome = com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.authorizeAndSyncSubscriptions(activity)) {
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Success ->
+                        viewModel.showStatus("Synced ${outcome.channelCount} YouTube subscriptions")
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.NeedsAuthorization -> {
+                        val req = androidx.activity.result.IntentSenderRequest.Builder(outcome.pendingIntentSender).build()
+                        youtubeAuthLauncher.launch(req)
+                    }
+                    is com.tanmaydatta.onecraft.data.subscriptions.YouTubeSyncOutcome.Error ->
+                        viewModel.showStatus(outcome.message)
+                }
+            }
+        }
+    }
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
     LaunchedEffect(sharedDownloaderUrl) {
         if (!sharedDownloaderUrl.isNullOrBlank()) {
@@ -450,16 +499,10 @@ fun OneCraftApp(
             testTag = OneCraftTab.HOME.testTag,
         ),
         ChromeTab(
-            label = stringResource(OneCraftTab.RADIO.labelRes),
-            icon = OneCraftTab.RADIO.unselectedIcon,
-            selectedIcon = OneCraftTab.RADIO.selectedIcon,
-            testTag = OneCraftTab.RADIO.testTag,
-        ),
-        ChromeTab(
-            label = stringResource(OneCraftTab.REPLAY.labelRes),
-            icon = OneCraftTab.REPLAY.unselectedIcon,
-            selectedIcon = OneCraftTab.REPLAY.selectedIcon,
-            testTag = OneCraftTab.REPLAY.testTag,
+            label = stringResource(OneCraftTab.SUBSCRIPTIONS.labelRes),
+            icon = OneCraftTab.SUBSCRIPTIONS.unselectedIcon,
+            selectedIcon = OneCraftTab.SUBSCRIPTIONS.selectedIcon,
+            testTag = OneCraftTab.SUBSCRIPTIONS.testTag,
         ),
         ChromeTab(
             label = stringResource(OneCraftTab.LIBRARY.labelRes),
@@ -470,24 +513,21 @@ fun OneCraftApp(
     )
     val voxDockTabs = listOf(
         VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
-        VoxDockTabItem("radio", stringResource(OneCraftTab.RADIO.labelRes), OneCraftTab.RADIO.selectedIcon, OneCraftTab.RADIO.unselectedIcon, OneCraftTab.RADIO.testTag),
-        VoxDockTabItem("replay", stringResource(OneCraftTab.REPLAY.labelRes), OneCraftTab.REPLAY.selectedIcon, OneCraftTab.REPLAY.unselectedIcon, OneCraftTab.REPLAY.testTag),
+        VoxDockTabItem("subscriptions", stringResource(OneCraftTab.SUBSCRIPTIONS.labelRes), OneCraftTab.SUBSCRIPTIONS.selectedIcon, OneCraftTab.SUBSCRIPTIONS.unselectedIcon, OneCraftTab.SUBSCRIPTIONS.testTag),
         VoxDockTabItem("library", stringResource(OneCraftTab.LIBRARY.labelRes), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
     )
     val selectedDockIndex = when (currentTab) {
         OneCraftTab.HOME -> 0
-        OneCraftTab.RADIO -> 1
-        OneCraftTab.REPLAY -> 2
-        OneCraftTab.LIBRARY -> 3
+        OneCraftTab.SUBSCRIPTIONS -> 1
+        OneCraftTab.LIBRARY -> 2
         else -> -1
     }
     val onSelectDockIndex: (Int) -> Unit = { idx ->
         showDockFolderSheet = false
         when (idx) {
             0 -> currentTab = OneCraftTab.HOME
-            1 -> currentTab = OneCraftTab.RADIO
-            2 -> currentTab = OneCraftTab.REPLAY
-            3 -> currentTab = OneCraftTab.LIBRARY
+            1 -> currentTab = OneCraftTab.SUBSCRIPTIONS
+            2 -> currentTab = OneCraftTab.LIBRARY
             else -> currentTab = OneCraftTab.HOME
         }
     }
@@ -728,6 +768,32 @@ fun OneCraftApp(
                                         )
                                     }
 
+                                    OneCraftTab.SUBSCRIPTIONS -> Box(contentModifier) {
+                                        SubscriptionsScreen(
+                                            tracks = tracks,
+                                            contentPadding = tabContentPadding,
+                                            accountProfile = googleProfile,
+                                            isSyncingAccount = isGoogleSyncing,
+                                            onSignInWithGoogle = triggerGoogleSignInAndSync,
+                                            onSyncSubscriptionsNow = triggerGoogleSignInAndSync,
+                                            onOpenVideoUrl = { url, title ->
+                                                viewModel.openDownloadSheet(url)
+                                            },
+                                            onDownloadVideoUrl = { url, title ->
+                                                viewModel.startDownload(
+                                                    url = url,
+                                                    customTitle = title.takeIf { it.isNotBlank() },
+                                                    preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.VIDEO_MP4_STANDARD,
+                                                )
+                                            },
+                                            onPlayLocalVideo = viewModel::playTrack,
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                            onOpenSettings = { viewModel.openSettings(true) },
+                                            onShowMessage = viewModel::showStatus,
+                                        )
+                                    }
+
                                     OneCraftTab.RADIO -> Box(contentModifier) {
                                         VoxtronaRadioScreen(
                                             tracks = tracks,
@@ -764,6 +830,7 @@ fun OneCraftApp(
                                             onOpenLocalDevice = { showLocalLibraryScreen = true },
                                             onOpenArtists = { showArtistsLibraryScreen = true },
                                             onOpenAlbums = { showAlbumsLibraryScreen = true },
+                                            onOpenRadio = { currentTab = OneCraftTab.RADIO },
                                             onCreatePlaylist = { viewModel.openCreatePlaylistDialog() },
                                             onOpenPlaylist = { plId -> activeLocalPlaylistId = plId },
                                             onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
@@ -1243,6 +1310,16 @@ fun OneCraftApp(
                         onToggleAppLockBlockScreenshots = viewModel::setAppLockBlockScreenshots,
                         onOpenAutoUpdate = { viewModel.openAutoUpdate(true) },
                         onOpenAbout = { viewModel.openAbout(true) },
+                        googleAccountProfile = googleProfile,
+                        isGoogleSyncing = isGoogleSyncing,
+                        onSignInWithGoogle = triggerGoogleSignInAndSync,
+                        onSyncSubscriptionsNow = triggerGoogleSignInAndSync,
+                        onSignOutGoogle = {
+                            appScope.launch {
+                                com.tanmaydatta.onecraft.data.subscriptions.GoogleYouTubeAuthManager.signOut(context)
+                                viewModel.showStatus("Signed out of Google")
+                            }
+                        },
                     )
                 }
             }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,11 +50,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -130,6 +133,76 @@ internal fun LazyListScope.localVideoWatchItems(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.testTag("video_player_more_meta_row"),
                 )
+            }
+            val cleanChannel = remember(track.artist) {
+                com.tanmaydatta.onecraft.ui.component.cleanArtistLabel(track)
+            }
+            if (!com.tanmaydatta.onecraft.ui.component.isUnknownArtistValue(cleanChannel)) {
+                val subState by com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.state.collectAsState()
+                val isFollowing = remember(subState.channels, cleanChannel) {
+                    subState.isFollowing(cleanChannel, cleanChannel)
+                }
+                val followScope = androidx.compose.runtime.rememberCoroutineScope()
+                val followContext = androidx.compose.ui.platform.LocalContext.current
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = cleanChannel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Surface(
+                        onClick = {
+                            com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(followContext)
+                            followScope.launch {
+                                if (isFollowing) {
+                                    com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.unfollowChannel(cleanChannel, cleanChannel)
+                                } else {
+                                    com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.followChannel(
+                                        com.tanmaydatta.onecraft.data.subscriptions.SubscribedChannel(
+                                            id = cleanChannel,
+                                            name = cleanChannel,
+                                            avatarUrl = track.artworkUriString,
+                                        )
+                                    )
+                                }
+                            }
+                        },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (isFollowing) {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 38.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("video_channel_follow_btn"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = if (isFollowing) "Following" else "Follow",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isFollowing) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimary
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
     }

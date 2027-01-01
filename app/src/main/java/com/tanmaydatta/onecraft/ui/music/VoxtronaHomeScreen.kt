@@ -78,6 +78,7 @@ import com.tanmaydatta.onecraft.ui.OpenTuneBackendBridge
 import com.tanmaydatta.onecraft.ui.component.cleanArtistLabel
 import com.tanmaydatta.onecraft.ui.component.dedupeMediaTracks
 import com.tanmaydatta.onecraft.ui.component.formatDuration
+import com.tanmaydatta.onecraft.ui.component.resolveTrackArtworkUri
 import com.tanmaydatta.onecraft.ui.player.formatVideoDisplayTitle
 import androidx.compose.ui.graphics.lerp
 import kotlinx.coroutines.launch
@@ -601,7 +602,7 @@ private fun TopPickEditorialCard(
                 .background(Brush.verticalGradient(gradient)),
         ) {
             VoxArtwork(
-                artworkUri = track.artworkUriString,
+                artworkUri = resolveTrackArtworkUri(track),
                 artworkResId = track.artworkResId,
                 contentDescription = track.title,
                 cornerRadius = 16.dp,
@@ -669,7 +670,7 @@ private fun SquareTrackCard(
             .clickable(onClick = onClick),
     ) {
         VoxArtwork(
-            artworkUri = track.artworkUriString,
+            artworkUri = resolveTrackArtworkUri(track),
             artworkResId = track.artworkResId,
             contentDescription = track.title,
             size = 132.dp,
@@ -962,19 +963,28 @@ private fun EmptyLibraryHeroCard(
     }
 }
 
+private val DefaultMusicHomeShelfOrder = listOf(
+    HomeShelfId.TOP_PICKS,
+    HomeShelfId.RECENTS,
+    HomeShelfId.NEW_RELEASES,
+    HomeShelfId.REGIONAL_CHARTS,
+    HomeShelfId.SONG_MIXES,
+    HomeShelfId.MUSIC_VIDEOS,
+)
+
 private fun loadPersistedShelfOrder(prefs: android.content.SharedPreferences): List<HomeShelfId> {
-    val raw = prefs.getString("shelf_order", null) ?: return HomeShelfId.entries.toList()
+    val raw = prefs.getString("shelf_order", null) ?: return DefaultMusicHomeShelfOrder
     val parsed = raw.split(",")
         .mapNotNull { name ->
             HomeShelfId.entries.firstOrNull { it.name == name.trim() }
         }
         .distinct()
-    val missing = HomeShelfId.entries.filterNot { it in parsed }
-    return if (parsed.isEmpty()) HomeShelfId.entries.toList() else parsed + missing
+    val missing = DefaultMusicHomeShelfOrder.filterNot { it in parsed }
+    return if (parsed.isEmpty()) DefaultMusicHomeShelfOrder else parsed + missing
 }
 
 private fun loadPersistedHiddenShelves(prefs: android.content.SharedPreferences): Set<HomeShelfId> {
-    val raw = prefs.getString("hidden_shelves", null) ?: return emptySet()
+    val raw = prefs.getString("hidden_shelves", null) ?: return setOf(HomeShelfId.MUSIC_VIDEOS)
     return raw.split(",")
         .mapNotNull { name ->
             HomeShelfId.entries.firstOrNull { it.name == name.trim() }

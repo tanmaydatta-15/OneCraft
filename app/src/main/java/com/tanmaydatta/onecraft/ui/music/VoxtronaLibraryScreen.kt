@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.HorizontalDivider
@@ -75,6 +76,7 @@ fun VoxtronaLibraryScreen(
     onOpenLocalDevice: () -> Unit,
     onOpenArtists: () -> Unit = onOpenLocalDevice,
     onOpenAlbums: () -> Unit = onOpenLiked,
+    onOpenRadio: () -> Unit = {},
     onCreatePlaylist: () -> Unit = {},
     onOpenPlaylist: (String) -> Unit,
     onOpenDownloader: () -> Unit,
@@ -326,24 +328,31 @@ fun VoxtronaLibraryScreen(
                 }
             }
 
-            // 3-card row: Followed / Most played / Liked albums
+            // 4-card quick row: Artists / Radio / Most played / Albums
             item(key = "lib_three_cards") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     LibraryMiniTile(
                         title = "Artists",
-                        count = "$artistsCount ${if (artistsCount == 1) "artist" else "artists"}",
+                        count = "$artistsCount",
                         icon = Icons.Rounded.Person,
                         onClick = onOpenArtists,
                         modifier = Modifier.weight(1f).testTag("library_artists_tile"),
                     )
                     LibraryMiniTile(
-                        title = "Most played",
-                        count = "${mostPlayed.size} songs",
+                        title = "Radio",
+                        count = "Stations",
+                        icon = Icons.Rounded.Radio,
+                        onClick = onOpenRadio,
+                        modifier = Modifier.weight(1f).testTag("library_radio_tile"),
+                    )
+                    LibraryMiniTile(
+                        title = "Top",
+                        count = "${mostPlayed.size}",
                         icon = Icons.Rounded.LocalFireDepartment,
                         onClick = {
                             if (mostPlayed.isNotEmpty()) {
@@ -356,7 +365,7 @@ fun VoxtronaLibraryScreen(
                     )
                     LibraryMiniTile(
                         title = "Albums",
-                        count = "$albumsCount ${if (albumsCount == 1) "album" else "albums"}",
+                        count = "$albumsCount",
                         icon = Icons.Rounded.Album,
                         onClick = onOpenAlbums,
                         modifier = Modifier.weight(1f).testTag("library_albums_tile"),

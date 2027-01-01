@@ -2343,6 +2343,12 @@ class OneCraftViewModel(application: Application) : AndroidViewModel(application
         mp3BitrateOverride: Mp3BitrateOption? = null
     ) {
         val urlRegex = Regex("""https?://[^\s<>"']+""")
+        val trimmedInput = url.trim()
+        if (trimmedInput.startsWith("content://", ignoreCase = true) ||
+            trimmedInput.startsWith("file://", ignoreCase = true)
+        ) {
+            return
+        }
         val urls = url.lines()
             .mapNotNull { line -> urlRegex.find(line.trim())?.value ?: line.trim().takeIf { it.isNotBlank() } }
             .filter { it.isNotBlank() }

@@ -3,6 +3,7 @@
     <string name="nav_home">Home</string>
     <string name="nav_radio">Radio</string>
     <string name="nav_replay">Replay</string>
+    <string name="nav_subscriptions">Subscriptions</string>
     <string name="nav_docs">PDF</string>
     <string name="nav_pdf">PDF</string>
     <string name="nav_downloader">Downloader</string>

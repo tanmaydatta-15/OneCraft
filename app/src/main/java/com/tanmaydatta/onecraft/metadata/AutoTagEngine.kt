@@ -37,6 +37,7 @@ data class AutoTagOutcome(
     val summary: String,
     val needsWritePermission: android.content.IntentSender? = null,
     val renamedFilePath: String? = null,
+    val deferredForActivePlayback: Boolean = false,
 )
 
 object AutoTagEngine {
@@ -370,22 +371,24 @@ object AutoTagEngine {
 
         when (saveRes) {
             is TagSaveResult.Success -> {
-                if (saveRes.writtenToFile) {
-                    onStatus("Done")
-                } else {
-                    onStatus("Not written to file")
+                val statusText = when {
+                    saveRes.writtenToFile -> "Done"
+                    saveRes.deferredForActivePlayback -> "Updated (writes when paused)"
+                    else -> "Updated library & art"
                 }
+                onStatus(statusText)
                 AutoTagOutcome(
                     tags = saveRes.updatedTags,
                     artworkUri = saveRes.updatedArtworkUri ?: track.artworkUriString,
                     writtenToFile = saveRes.writtenToFile,
                     matchedOnline = true,
-                    summary = if (saveRes.writtenToFile) {
-                        "Embedded tags, art & lyrics for \"$resolvedTitle\""
-                    } else {
-                        "Match found, but audio file was not updated"
+                    summary = when {
+                        saveRes.writtenToFile -> "Embedded tags, art & lyrics for \"$resolvedTitle\""
+                        saveRes.deferredForActivePlayback -> "Updated library & art (file writes when paused)"
+                        else -> "Updated library & cover art for \"$resolvedTitle\""
                     },
                     renamedFilePath = saveRes.renamedFilePath,
+                    deferredForActivePlayback = saveRes.deferredForActivePlayback,
                 )
             }
             is TagSaveResult.NeedsWritePermission -> {

@@ -353,7 +353,12 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(SearchFilter.entries) { f ->
-                        FilterChip(selected = f == filter, onClick = { vm.setFilter(f) }, label = { Text(f.label) })
+                        FilterChip(
+                            selected = f == filter,
+                            onClick = { vm.setFilter(f) },
+                            label = { Text(f.label) },
+                            modifier = Modifier.testTag("search_filter_${f.name.lowercase()}"),
+                        )
                     }
                 }
                 Results(results, contentPadding, currentVideoId, isPlaying, onPlay, onPlayNext, onAddToQueue, onBrowse, vm::retry,
