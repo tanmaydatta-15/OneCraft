@@ -87,8 +87,8 @@ private fun buildOneCraftPalette(
     val onAccent = contrastInkFor(accent)
     return if (isDark) {
         val bg = if (pureBlack) Color(0xFF000000) else Color(0xFF0E0E11)
-        val card = if (pureBlack) Color(0xFF121215) else Color(0xFF1C1C20)
-        val cardHigh = if (pureBlack) Color(0xFF1F1F24) else Color(0xFF2B2B30)
+        val card = if (pureBlack) Color(0xFF18181B) else Color(0xFF1C1C20)
+        val cardHigh = if (pureBlack) Color(0xFF232327) else Color(0xFF2B2B30)
         OneCraftPalette(
             bg = bg,
             card = card,
@@ -97,33 +97,33 @@ private fun buildOneCraftPalette(
             accent = accent,
             accentSoft = accent.copy(alpha = 0.22f),
             onAccent = onAccent,
-            textPrimary = Color(0xFFFFFFFF),
-            textSecondary = Color(0xFFA8A8B2),
+            textPrimary = Color(0xFFF5F5F5),
+            textSecondary = Color(0xFF9E9EA7),
             textTertiary = Color(0xFF787882),
-            divider = Color.White.copy(alpha = 0.10f),
-            glassFill = if (hasBlur) Color(0xDC141418) else Color(0xF0141418),
-            glassPillFill = if (hasBlur) Color(0xD4121216) else Color(0xEE121216),
+            divider = Color.White.copy(alpha = 0.08f),
+            glassFill = if (hasBlur) Color(0xAD1C1C20) else Color(0xE618181B),
+            glassPillFill = if (hasBlur) Color(0xAD1C1C20) else Color(0xE618181B),
             glassBorder = Color.White.copy(alpha = 0.16f),
-            activeTabPill = Color.White.copy(alpha = 0.16f),
+            activeTabPill = Color.White.copy(alpha = 0.14f),
             isDark = true,
         )
     } else {
         OneCraftPalette(
-            bg = Color(0xFFF4F4F7),
-            card = Color(0xFFFFFFFF),
-            cardHigh = Color(0xFFE9E9EE),
-            cardPressed = Color(0xFFDADAE2),
+            bg = Color(0xFFFFFFFF),
+            card = Color(0xFFF3F3F5),
+            cardHigh = Color(0xFFF2F2F4),
+            cardPressed = Color(0xFFE5E5EA),
             accent = accent,
             accentSoft = accent.copy(alpha = 0.13f),
             onAccent = onAccent,
-            textPrimary = Color(0xFF111116),
-            textSecondary = Color(0xFF52525B),
-            textTertiary = Color(0xFF6E6E78),
-            divider = Color.Black.copy(alpha = 0.10f),
-            glassFill = if (hasBlur) Color(0xECFFFFFF) else Color(0xF8FFFFFF),
-            glassPillFill = if (hasBlur) Color(0xE8FFFFFF) else Color(0xF6FFFFFF),
-            glassBorder = Color.Black.copy(alpha = 0.12f),
-            activeTabPill = Color.Black.copy(alpha = 0.08f),
+            textPrimary = Color(0xFF0F0F0F),
+            textSecondary = Color(0xFF666666),
+            textTertiary = Color(0xFF787880),
+            divider = Color.Black.copy(alpha = 0.06f),
+            glassFill = if (hasBlur) Color(0xB8FFFFFF) else Color(0xF2FFFFFF),
+            glassPillFill = if (hasBlur) Color(0xB8FFFFFF) else Color(0xF2FFFFFF),
+            glassBorder = Color.Black.copy(alpha = 0.08f),
+            activeTabPill = Color(0xFFE8E8EC),
             isDark = false,
         )
     }
@@ -323,17 +323,17 @@ fun PlayerTheme(seed: Color?, settings: ThemeSettings, neutral: Boolean = false,
 private fun ColorScheme.toPureBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
-    surfaceVariant = Color(0xFF1F1F24),
+    surfaceVariant = Color(0xFF232327),
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF121215),
-    surfaceContainer = Color(0xFF16161A),
-    surfaceContainerHigh = Color(0xFF222227),
-    surfaceContainerHighest = Color(0xFF303036),
-    onSurface = Color(0xFFFFFFFF),
-    onBackground = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFFA8A8B2),
+    surfaceContainerLow = Color(0xFF121214),
+    surfaceContainer = Color(0xFF18181B),
+    surfaceContainerHigh = Color(0xFF222226),
+    surfaceContainerHighest = Color(0xFF2C2C31),
+    onSurface = Color(0xFFF5F5F5),
+    onBackground = Color(0xFFF5F5F5),
+    onSurfaceVariant = Color(0xFF9E9EA7),
     outline = Color(0xFF52525B),
-    outlineVariant = Color(0xFF27272E),
+    outlineVariant = Color(0x14FFFFFF),
 )
 
 /** Standard dark mode surfaces when pureBlack/AMOLED is off. */
@@ -343,31 +343,31 @@ private fun ColorScheme.toNeutralDark(): ColorScheme = copy(
     surfaceVariant = Color(0xFF2B2B30),
     surfaceContainerLowest = Color(0xFF0A0A0D),
     surfaceContainerLow = Color(0xFF17171B),
-    surfaceContainer = Color(0xFF1C1C20),
-    surfaceContainerHigh = Color(0xFF2B2B30),
-    surfaceContainerHighest = Color(0xFF383840),
-    onSurface = Color(0xFFFFFFFF),
-    onBackground = Color(0xFFFFFFFF),
-    onSurfaceVariant = Color(0xFFA8A8B2),
+    surfaceContainer = Color(0xFF18181B),
+    surfaceContainerHigh = Color(0xFF26262B),
+    surfaceContainerHighest = Color(0xFF34343A),
+    onSurface = Color(0xFFF5F5F5),
+    onBackground = Color(0xFFF5F5F5),
+    onSurfaceVariant = Color(0xFF9E9EA7),
     outline = Color(0xFF52525B),
-    outlineVariant = Color(0xFF2E2E35),
+    outlineVariant = Color(0x14FFFFFF),
 )
 
-/** Clean Apple-inspired light surfaces with crisp contrast. */
+/** Clean MeeTube/MeeTune light surfaces with crisp contrast. */
 private fun ColorScheme.toCleanLight(): ColorScheme = copy(
-    background = Color(0xFFF4F4F7),
-    surface = Color(0xFFF4F4F7),
-    surfaceVariant = Color(0xFFE5E5EC),
+    background = Color(0xFFFFFFFF),
+    surface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFFF3F3F5),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFFFFF),
-    surfaceContainer = Color(0xFFECECF1),
-    surfaceContainerHigh = Color(0xFFE4E4EB),
-    surfaceContainerHighest = Color(0xFFD6D6DF),
-    onSurface = Color(0xFF111116),
-    onBackground = Color(0xFF111116),
-    onSurfaceVariant = Color(0xFF52525B),
+    surfaceContainerLow = Color(0xFFF6F6F8),
+    surfaceContainer = Color(0xFFF3F3F5),
+    surfaceContainerHigh = Color(0xFFF2F2F4),
+    surfaceContainerHighest = Color(0xFFE5E5EA),
+    onSurface = Color(0xFF0F0F0F),
+    onBackground = Color(0xFF0F0F0F),
+    onSurfaceVariant = Color(0xFF666666),
     outline = Color(0xFFB4B4C0),
-    outlineVariant = Color(0xFFDADAE2),
+    outlineVariant = Color(0x0F000000),
 )
 
 /**

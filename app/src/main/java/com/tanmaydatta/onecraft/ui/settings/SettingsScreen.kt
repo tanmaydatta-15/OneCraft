@@ -122,6 +122,7 @@ import com.tanmaydatta.onecraft.ui.components.SheetButton
 import com.tanmaydatta.onecraft.ui.components.TopEdgeFrost
 import com.tanmaydatta.onecraft.ui.components.SheetTone
 import com.tanmaydatta.onecraft.ui.components.ToggleRow
+import com.tanmaydatta.onecraft.ui.components.liquidGlassSurface
 import com.tanmaydatta.onecraft.ui.components.liquidGlassSupported
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -258,7 +259,10 @@ fun SettingsScreen(
         }
         LazyColumn(
             state = listState,
-            contentPadding = contentPadding,
+            contentPadding = PaddingValues(
+                top = contentPadding.calculateTopPadding(),
+                bottom = contentPadding.calculateBottomPadding() + if (page == null) 84.dp else 0.dp,
+            ),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (page != null) {
@@ -318,29 +322,6 @@ fun SettingsScreen(
                 }
             } else {
                 item { PageHeader(com.tanmaydatta.onecraft.ui.theme.tr("Settings"), onBack = onBack) }
-                item {
-                    TextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        minLines = 1,
-                        maxLines = 1,
-                        placeholder = { Text(com.tanmaydatta.onecraft.ui.theme.tr("Search settings"), color = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        leadingIcon = { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear") } },
-                        shape = CircleShape,
-                        colors = TextFieldDefaults.colors(
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                            cursorColor = MaterialTheme.colorScheme.primary,
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                }
                 if (q.isNotEmpty()) {
                     val hits = placed.filter {
                         // In English and in the app's language, so a search in either finds it.
@@ -362,6 +343,12 @@ fun SettingsScreen(
                         }
                     }
                 } else {
+                    item(key = "home_make_it_yours") {
+                        MakeItYoursCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    item(key = "home_effects_feedback") {
+                        EffectsAndFeedbackCard(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
                     SETTINGS_HOME.forEach { (label, keys) ->
                         val cats = keys.mapNotNull { k -> SETTINGS_CATEGORIES.firstOrNull { it.key == k } }
                         item(key = "home:$label") { GroupLabel(label) }
@@ -412,6 +399,71 @@ fun SettingsScreen(
         }
     }
     TopEdgeFrost(modifier = Modifier.align(Alignment.TopCenter))
+    // Floating bottom frosted capsule Search settings pill (52dp height, 26dp radius)
+    if (open == null) {
+        val glassPrefs by com.tanmaydatta.onecraft.ui.components.LiquidGlassStore.state.collectAsState()
+        val isDark = com.tanmaydatta.onecraft.ui.music.VoxPalette.IsDark
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(bottom = contentPadding.calculateBottomPadding()),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .liquidGlassSurface(
+                        shape = RoundedCornerShape(26.dp),
+                        isDark = isDark,
+                        prefs = glassPrefs,
+                        forSheet = false,
+                        elevation = 10.dp,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                TextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    minLines = 1,
+                    maxLines = 1,
+                    placeholder = {
+                        Text(
+                            com.tanmaydatta.onecraft.ui.theme.tr("Search settings"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search),
+                            contentDescription = "Search settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Clear")
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(26.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        cursorColor = MaterialTheme.colorScheme.primary,
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("settings_floating_search_pill"),
+                )
+            }
+        }
+    }
     }
     }
 }

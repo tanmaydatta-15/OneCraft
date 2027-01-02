@@ -869,6 +869,7 @@
     <string name="nav_downloads_short">Downloads</string>
     <string name="nav_subscriptions_short">Subs</string>
     <string name="nav_you">You</string>
+    <string name="nav_shorts">Shorts</string>
     <string name="maglev_downloads_title">Downloads</string>
     <string name="maglev_copied_link_cta">Copied link → Download</string>
     <string name="maglev_add_download">Add download</string>

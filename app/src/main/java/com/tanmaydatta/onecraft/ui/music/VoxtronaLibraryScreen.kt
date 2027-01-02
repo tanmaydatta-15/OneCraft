@@ -94,6 +94,7 @@ fun VoxtronaLibraryScreen(
     playlistCoverVersion: Int = 0,
     onOpenBrowser: () -> Unit = {},
     onOpenSearch: () -> Unit = {},
+    onToggleMode: (() -> Unit)? = null,
     activeDownloadsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
@@ -127,99 +128,206 @@ fun VoxtronaLibraryScreen(
     }
     val smartPlaylists = remember(audioTracks) { buildSmartPlaylists(audioTracks) }
 
-    Column(
+    val historyTracks = remember(audioTracks) { audioTracks.filter { it.lastPlayedAt > 0L } }
+    val cachedCount = remember(downloadedTracks, audioTracks) {
+        (downloadedTracks.size + historyTracks.size).coerceAtLeast(audioTracks.count { it.playCount > 0 })
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
             .background(VoxPalette.Bg)
             .testTag("vox_library_screen"),
     ) {
-        VoxTopHeader(
-            title = "You",
-            subtitle = "${audioTracks.size} songs • ${playlists.size} playlists • Tools & Downloads",
-            onOpenDownloader = onOpenDownloader,
-            onOpenPdf = onOpenPdf,
-            onOpenSettings = onOpenSettings,
-        )
-
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding()),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(
+                top = 98.dp,
+                bottom = contentPadding.calculateBottomPadding(),
+            ),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // Quick access row inside You tab for Browser (Stream Detector) & Downloads Manager
-            item(key = "you_browser_downloads_row") {
+            // Music Library title + rounded Search library pill
+            item(key = "lib_title_and_search") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(
+                        text = "Library",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp,
+                        ),
+                        color = VoxPalette.TextPrimary,
+                    )
+                    Surface(
+                        onClick = onOpenSearch,
+                        shape = RoundedCornerShape(24.dp),
+                        color = VoxPalette.Card,
+                        border = BorderStroke(0.5.dp, VoxPalette.Divider),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("music_library_search_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = androidx.compose.material.icons.Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = VoxPalette.TextSecondary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "Search library",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = VoxPalette.TextSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 2x2 rounded card grid (18dp radius): Downloads, History, Cached songs, Phone music
+            item(key = "lib_2x2_grid") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        BentoCompactTile(
+                            title = "Downloads",
+                            countText = if (activeDownloadsCount > 0) "$activeDownloadsCount active" else "${downloadedTracks.size} saved",
+                            icon = Icons.Rounded.Download,
+                            artworkUri = downloadedTracks.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
+                            onClick = onOpenDownloads,
+                            testTag = "music_lib_downloads_tile",
+                            modifier = Modifier.weight(1f).height(76.dp),
+                        )
+                        BentoCompactTile(
+                            title = "History",
+                            countText = "${historyTracks.size} played",
+                            icon = Icons.Rounded.AutoGraph,
+                            artworkUri = historyTracks.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
+                            onClick = onOpenReplay,
+                            testTag = "music_lib_history_tile",
+                            modifier = Modifier.weight(1f).height(76.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        BentoCompactTile(
+                            title = "Cached songs",
+                            countText = "$cachedCount offline",
+                            icon = Icons.Rounded.LibraryMusic,
+                            artworkUri = mostPlayed.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
+                            onClick = onOpenDownloads,
+                            testTag = "music_lib_cached_tile",
+                            modifier = Modifier.weight(1f).height(76.dp),
+                        )
+                        BentoCompactTile(
+                            title = "Phone music",
+                            countText = "${localTracks.size} tracks",
+                            icon = Icons.Rounded.Smartphone,
+                            artworkUri = localTracks.firstOrNull { !it.artworkUriString.isNullOrBlank() }?.artworkUriString,
+                            onClick = onOpenLocalDevice,
+                            testTag = "music_lib_phone_music_tile",
+                            modifier = Modifier.weight(1f).height(76.dp),
+                        )
+                    }
+                }
+            }
+
+            // Playlists quick tiles: New playlist (+) & Liked music (♡) (16dp radius)
+            item(key = "lib_playlist_quick_pair") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Surface(
-                        onClick = onOpenBrowser,
+                        onClick = onCreatePlaylist,
                         shape = RoundedCornerShape(16.dp),
                         color = VoxPalette.Card,
-                        border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                        border = BorderStroke(0.5.dp, VoxPalette.Divider),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("you_open_browser_tile"),
+                            .height(64.dp)
+                            .testTag("music_lib_new_playlist_tile"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = null,
-                                tint = VoxPalette.Accent,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Browser",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                    color = VoxPalette.TextPrimary,
-                                    maxLines = 1,
-                                )
-                                Text(
-                                    text = "Stream detector",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = VoxPalette.TextSecondary,
-                                    maxLines = 1,
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(VoxPalette.CardHigh),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "New playlist", tint = VoxPalette.TextPrimary)
                             }
+                            Text(
+                                text = "New playlist",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = VoxPalette.TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
-
                     Surface(
-                        onClick = onOpenDownloader,
+                        onClick = onOpenLiked,
                         shape = RoundedCornerShape(16.dp),
                         color = VoxPalette.Card,
-                        border = BorderStroke(0.6.dp, VoxPalette.Divider),
+                        border = BorderStroke(0.5.dp, VoxPalette.Divider),
                         modifier = Modifier
                             .weight(1f)
-                            .testTag("you_open_downloads_tile"),
+                            .height(64.dp)
+                            .testTag("music_lib_liked_tile"),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = null,
-                                tint = VoxPalette.Accent,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(VoxPalette.AccentSoft),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Favorite, contentDescription = "Liked music", tint = VoxPalette.Accent)
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Downloads",
-                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    text = "Liked music",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = VoxPalette.TextPrimary,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (activeDownloadsCount > 0) "$activeDownloadsCount active" else "Queue & history",
+                                    text = "${likedTracks.size} songs",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = VoxPalette.TextSecondary,
                                     maxLines = 1,
@@ -739,6 +847,17 @@ fun VoxtronaLibraryScreen(
                 }
             }
         }
+
+        YouTubeTopBar(
+            onSearch = onOpenSearch,
+            onOpenDownloads = onOpenDownloader,
+            activeDownloadsCount = activeDownloadsCount,
+            scrolled = true,
+            shellMode = com.tanmaydatta.onecraft.ui.components.AppShellMode.MUSIC,
+            onToggleMode = onToggleMode,
+            onOpenCastOrBrowser = onOpenBrowser,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 }
 

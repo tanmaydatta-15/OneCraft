@@ -93,7 +93,7 @@ private enum class HomeShelfId(val label: String) {
     NEW_RELEASES("New Releases"),
 }
 
-private val HomeMoods = listOf("All", "Relax", "Sleep", "Energize", "Feel good", "Workout")
+private val HomeMoods = listOf("All", "Commute", "Feel good", "Party", "Sad", "Focus", "Sleep")
 
 private val EditorialGradients = listOf(
     listOf(Color(0xFF0A84FF), Color(0xFF0B2545)),
@@ -103,8 +103,6 @@ private val EditorialGradients = listOf(
     listOf(Color(0xFF64D2FF), Color(0xFF103647)),
     listOf(Color(0xFFFF375F), Color(0xFF4A0D18)),
 )
-
-private val YouTubeHomeChips = listOf("All", "Videos", "Music", "Live", "Downloaded", "New to you")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,6 +115,8 @@ fun VoxtronaHomeScreen(
     onOpenSettings: () -> Unit,
     onScanLocalMedia: () -> Unit,
     onOpenSearch: () -> Unit = {},
+    onToggleMode: (() -> Unit)? = null,
+    onOpenBrowser: (() -> Unit)? = null,
     activeDownloadsCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
@@ -153,12 +153,9 @@ fun VoxtronaHomeScreen(
     val regionLabel = remember(regionCode) { RegionResolver.labelFor(regionCode) }
     val downloadedKeys = remember(tracks) { OpenTuneBackendBridge.downloadedTrackKeys() }
 
-    val subSnapshot by com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.state.collectAsState()
-
     LaunchedEffect(Unit) {
         DiscoverFeedRepository.init(context)
         DiscoverFeedRepository.refreshIfStale()
-        com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(context)
     }
 
     val audioTracks = remember(tracks) {
@@ -209,32 +206,6 @@ fun VoxtronaHomeScreen(
         }
     }
 
-    val youtubeFeedVideos = remember(subSnapshot.videos, videoTracks, selectedMood, discoverState.shelves) {
-        val localAsFeed = videoTracks.map { tr ->
-            com.tanmaydatta.onecraft.data.subscriptions.SubscriptionVideoItem(
-                id = "local_${tr.id}",
-                channelId = tr.artist,
-                channelName = cleanArtistLabel(tr),
-                title = formatVideoDisplayTitle(tr.title),
-                videoUrl = tr.uriString,
-                thumbnailUrl = tr.artworkUriString ?: tr.uriString,
-                durationMs = tr.durationMs,
-                publishedAtMs = tr.lastPlayedAt.coerceAtLeast(tr.dateAdded),
-                publishedText = formatRelativeTimeAgo(tr.lastPlayedAt.coerceAtLeast(tr.dateAdded)),
-                isMusicVideo = tr.genre.contains("music", ignoreCase = true),
-            )
-        }
-        val combined = when (selectedMood) {
-            "Videos" -> (subSnapshot.videos.filter { !it.isLive && !it.isMusicVideo } + localAsFeed)
-            "Live" -> subSnapshot.videos.filter { it.isLive }
-            "Downloaded" -> localAsFeed
-            "Music" -> subSnapshot.videos.filter { it.isMusicVideo }
-            "New to you" -> (subSnapshot.videos.sortedByDescending { it.publishedAtMs } + localAsFeed)
-            else -> (subSnapshot.videos + localAsFeed)
-        }
-        combined.distinctBy { it.videoUrl.ifBlank { it.id } }
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -250,50 +221,19 @@ fun VoxtronaHomeScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 88.dp,
+                    top = 98.dp,
                     bottom = contentPadding.calculateBottomPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                // YouTube-style 8dp rounded-rectangle filter chips
+                // MeeTune-style music mood filter chips
                 item(key = "mood_chips") {
                     YouTubeChipRow(
-                        chips = YouTubeHomeChips,
+                        chips = HomeMoods,
                         selectedChip = selectedMood,
                         onSelect = { selectedMood = it },
-                        testTagPrefix = "home_mood",
+                        testTagPrefix = "music_home_mood",
                     )
-                }
-
-                // Full-width edge-to-edge 16:9 YouTube-style video feed
-                if (youtubeFeedVideos.isNotEmpty() && selectedMood != "Music") {
-                    items(youtubeFeedVideos, key = { "yt_home_${it.id}_${it.videoUrl}" }) { video ->
-                        val localMatch = videoTracks.firstOrNull { "local_${it.id}" == video.id }
-                        val meta = listOfNotNull(
-                            video.channelName.takeIf { it.isNotBlank() },
-                            video.publishedText.takeIf { it.isNotBlank() && !video.isLive }
-                                ?: formatRelativeTimeAgo(video.publishedAtMs).takeIf { it.isNotBlank() && !video.isLive },
-                            if (video.isMusicVideo) "Music Video" else null,
-                        ).joinToString(" · ")
-                        YouTubeFeedVideoCard(
-                            title = video.title,
-                            channelName = video.channelName,
-                            metadataLine = meta,
-                            thumbnailUrl = video.thumbnailUrl,
-                            avatarUrl = video.channelAvatarUrl,
-                            durationLabel = formatDuration(video.durationMs),
-                            isLive = video.isLive,
-                            onClick = {
-                                if (localMatch != null) {
-                                    onPlayTrack(localMatch, videoTracks)
-                                } else {
-                                    onOpenDownloader()
-                                }
-                            },
-                            onDownload = if (localMatch == null) onOpenDownloader else null,
-                            testTag = "yt_home_card_${video.id.hashCode()}",
-                        )
-                    }
                 }
 
                 // Dynamic ordered shelves (Music, Regional Charts, Top Picks, etc.)
@@ -494,12 +434,15 @@ fun VoxtronaHomeScreen(
             }
         }
 
-        // Translucent frosted YouTube-style 56dp top bar floating over scrolling feed
+        // Dual-mode translucent top bar (OneTune logo switches cleanly back to Video Mode)
         YouTubeTopBar(
             onSearch = onOpenSearch,
             onOpenDownloads = onOpenDownloader,
             activeDownloadsCount = activeDownloadsCount,
             scrolled = compactHeader,
+            shellMode = com.tanmaydatta.onecraft.ui.components.AppShellMode.MUSIC,
+            onToggleMode = onToggleMode,
+            onOpenCastOrBrowser = onOpenBrowser,
             modifier = Modifier.align(Alignment.TopCenter),
         )
     }

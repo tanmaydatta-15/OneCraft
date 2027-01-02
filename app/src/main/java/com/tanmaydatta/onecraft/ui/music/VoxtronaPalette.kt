@@ -121,29 +121,29 @@ fun VoxGlassDock(
     tabs: List<VoxDockTabItem>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
-    searchSelected: Boolean,
-    onSearch: () -> Unit,
+    searchSelected: Boolean = false,
+    onSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = VoxPalette.IsDark
     val dockShape = RoundedCornerShape(32.dp)
-    val activeCapsuleColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    val activeCapsuleColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFE8E8EC)
     val activeContentColor = if (isDark) YouTubeTokens.TitleDark else YouTubeTokens.TitleLight
-    val inactiveContentColor = if (isDark) Color.White.copy(alpha = 0.68f) else Color.Black.copy(alpha = 0.58f)
+    val inactiveContentColor = if (isDark) Color.White.copy(alpha = 0.66f) else Color.Black.copy(alpha = 0.56f)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, bottom = 15.dp, top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Main Liquid Glass capsule dock
+        // Main Liquid Glass full-capsule dock (64dp height, 32dp radius)
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(62.dp)
+                .height(64.dp)
                 .liquidGlassDockSurface(shape = dockShape, isDark = isDark)
                 .padding(horizontal = 5.dp, vertical = 5.dp),
         ) {
@@ -159,19 +159,19 @@ fun VoxGlassDock(
                     label = "liquidDockSlide",
                 )
 
-                // Smooth sliding translucent capsule highlight behind active tab
+                // Smooth sliding translucent capsule highlight behind active tab (26dp radius)
                 if (selectedIndex in tabs.indices) {
                     Box(
                         modifier = Modifier
                             .offset(x = indicatorOffset)
                             .width(tabWidth)
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(27.dp))
+                            .clip(RoundedCornerShape(26.dp))
                             .background(activeCapsuleColor)
                             .border(
                                 width = 0.75.dp,
                                 color = if (isDark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(27.dp),
+                                shape = RoundedCornerShape(26.dp),
                             ),
                     )
                 }
@@ -191,9 +191,9 @@ fun VoxGlassDock(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(27.dp))
+                                .clip(RoundedCornerShape(26.dp))
                                 .clickable(onClick = { onSelect(index) })
-                                .padding(horizontal = 4.dp)
+                                .padding(horizontal = 2.dp)
                                 .testTag(tab.testTag),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
@@ -210,7 +210,7 @@ fun VoxGlassDock(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontSize = 11.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    letterSpacing = 0.sp,
+                                    letterSpacing = (-0.1).sp,
                                 ),
                                 color = tint,
                                 maxLines = 1,
@@ -222,25 +222,26 @@ fun VoxGlassDock(
             }
         }
 
-        // Matching Liquid Glass circular Search orb
-        Box(
-            modifier = Modifier
-                .size(62.dp)
-                .liquidGlassDockSurface(shape = CircleShape, isDark = isDark)
-                .then(
-                    if (searchSelected) Modifier.background(VoxPalette.Accent.copy(alpha = 0.85f), CircleShape)
-                    else Modifier
+        if (onSearch != null) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .liquidGlassDockSurface(shape = CircleShape, isDark = isDark)
+                    .then(
+                        if (searchSelected) Modifier.background(VoxPalette.Accent.copy(alpha = 0.85f), CircleShape)
+                        else Modifier
+                    )
+                    .clickable(onClick = onSearch)
+                    .testTag("nav_tab_search"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = if (searchSelected) VoxPalette.OnAccent else activeContentColor,
+                    modifier = Modifier.size(25.dp),
                 )
-                .clickable(onClick = onSearch)
-                .testTag("nav_tab_search"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = "Search",
-                tint = if (searchSelected) VoxPalette.OnAccent else activeContentColor,
-                modifier = Modifier.size(25.dp),
-            )
+            }
         }
     }
 }

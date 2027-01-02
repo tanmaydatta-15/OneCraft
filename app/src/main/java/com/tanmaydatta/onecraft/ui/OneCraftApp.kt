@@ -186,6 +186,16 @@ import com.tanmaydatta.onecraft.ui.music.VoxtronaHomeScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaLibraryScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaRadioScreen
 import com.tanmaydatta.onecraft.ui.music.VoxtronaReplayScreen
+import com.tanmaydatta.onecraft.ui.music.MusicExploreScreen
+import com.tanmaydatta.onecraft.ui.video.VideoHomeScreen
+import com.tanmaydatta.onecraft.ui.video.VideoShortsScreen
+import com.tanmaydatta.onecraft.ui.video.VideoYouScreen
+import com.tanmaydatta.onecraft.ui.components.AppShellMode
+import com.tanmaydatta.onecraft.ui.components.LiquidGlassStore
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.outlined.PlayCircle
 import com.tanmaydatta.onecraft.ui.maglev.MaglevBrowserScreen
 import com.tanmaydatta.onecraft.ui.maglev.MaglevDownloadsScreen
 import com.tanmaydatta.onecraft.data.maglev.MaglevDownloadEngine
@@ -199,6 +209,8 @@ enum class OneCraftTab(
     val testTag: String
 ) {
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home, "nav_tab_home"),
+    SHORTS(R.string.nav_shorts, Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle, "nav_tab_shorts"),
+    EXPLORE(R.string.nav_explore, Icons.Rounded.Explore, Icons.Outlined.Explore, "nav_tab_explore"),
     SUBSCRIPTIONS(R.string.nav_subscriptions, Icons.Rounded.Subscriptions, Icons.Outlined.Subscriptions, "nav_tab_subscriptions"),
     BROWSER(R.string.nav_browser, Icons.Rounded.Language, Icons.Outlined.Language, "nav_tab_browser"),
     RADIO(R.string.nav_radio, Icons.Rounded.Radio, Icons.Outlined.Radio, "nav_tab_radio"),
@@ -250,13 +262,21 @@ fun OneCraftApp(
         downloads.count { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED } + maglevActiveCount
     }
 
+    val glassPrefs by LiquidGlassStore.state.collectAsStateWithLifecycle()
+    var pendingBrowserUrl by rememberSaveable { mutableStateOf<String?>(null) }
+
     OpenTuneBackendBridge.Bind(viewModel)
     val appScope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(Unit) {
+        LiquidGlassStore.init(context)
         com.tanmaydatta.onecraft.data.subscriptions.SubscriptionsJsonStore.init(context)
         com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore.init(context)
     }
     var currentTab by rememberSaveable { mutableStateOf(OneCraftTab.HOME) }
+    val onToggleShellMode: () -> Unit = {
+        LiquidGlassStore.toggleShellMode()
+        currentTab = OneCraftTab.HOME
+    }
     LaunchedEffect(sharedDownloaderUrl) {
         if (!sharedDownloaderUrl.isNullOrBlank()) {
             showLegacyMediaDownloader = true
@@ -484,24 +504,63 @@ fun OneCraftApp(
             testTag = OneCraftTab.LIBRARY.testTag,
         ),
     )
-    val voxDockTabs = listOf(
-        VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
-        VoxDockTabItem("subscriptions", stringResource(OneCraftTab.SUBSCRIPTIONS.labelRes), OneCraftTab.SUBSCRIPTIONS.selectedIcon, OneCraftTab.SUBSCRIPTIONS.unselectedIcon, OneCraftTab.SUBSCRIPTIONS.testTag),
-        VoxDockTabItem("you", stringResource(R.string.nav_you), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
-    )
-    val selectedDockIndex = when (currentTab) {
-        OneCraftTab.HOME -> 0
-        OneCraftTab.SUBSCRIPTIONS -> 1
-        OneCraftTab.LIBRARY -> 2
-        else -> -1
+    val isVideoMode = glassPrefs.shellMode == AppShellMode.VIDEO
+    val voxDockTabs = if (isVideoMode) {
+        listOf(
+            VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
+            VoxDockTabItem("shorts", stringResource(OneCraftTab.SHORTS.labelRes), OneCraftTab.SHORTS.selectedIcon, OneCraftTab.SHORTS.unselectedIcon, OneCraftTab.SHORTS.testTag),
+            VoxDockTabItem("search", stringResource(OneCraftTab.SEARCH.labelRes), OneCraftTab.SEARCH.selectedIcon, OneCraftTab.SEARCH.unselectedIcon, OneCraftTab.SEARCH.testTag),
+            VoxDockTabItem("downloads", stringResource(R.string.nav_downloads_short), OneCraftTab.DOWNLOADER.selectedIcon, OneCraftTab.DOWNLOADER.unselectedIcon, OneCraftTab.DOWNLOADER.testTag),
+            VoxDockTabItem("you", stringResource(R.string.nav_you), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
+        )
+    } else {
+        listOf(
+            VoxDockTabItem("home", stringResource(OneCraftTab.HOME.labelRes), OneCraftTab.HOME.selectedIcon, OneCraftTab.HOME.unselectedIcon, OneCraftTab.HOME.testTag),
+            VoxDockTabItem("explore", stringResource(OneCraftTab.EXPLORE.labelRes), OneCraftTab.EXPLORE.selectedIcon, OneCraftTab.EXPLORE.unselectedIcon, OneCraftTab.EXPLORE.testTag),
+            VoxDockTabItem("library", stringResource(OneCraftTab.LIBRARY.labelRes), OneCraftTab.LIBRARY.selectedIcon, OneCraftTab.LIBRARY.unselectedIcon, OneCraftTab.LIBRARY.testTag),
+            VoxDockTabItem("search", stringResource(OneCraftTab.SEARCH.labelRes), OneCraftTab.SEARCH.selectedIcon, OneCraftTab.SEARCH.unselectedIcon, OneCraftTab.SEARCH.testTag),
+        )
+    }
+    val selectedDockIndex = if (isVideoMode) {
+        when (currentTab) {
+            OneCraftTab.HOME -> 0
+            OneCraftTab.SHORTS -> 1
+            OneCraftTab.SEARCH -> 2
+            OneCraftTab.DOWNLOADER -> 3
+            OneCraftTab.LIBRARY, OneCraftTab.SUBSCRIPTIONS -> 4
+            else -> -1
+        }
+    } else {
+        when (currentTab) {
+            OneCraftTab.HOME -> 0
+            OneCraftTab.EXPLORE -> 1
+            OneCraftTab.LIBRARY -> 2
+            OneCraftTab.SEARCH -> 3
+            else -> -1
+        }
     }
     val onSelectDockIndex: (Int) -> Unit = { idx ->
         showDockFolderSheet = false
-        when (idx) {
-            0 -> currentTab = OneCraftTab.HOME
-            1 -> currentTab = OneCraftTab.SUBSCRIPTIONS
-            2 -> currentTab = OneCraftTab.LIBRARY
-            else -> currentTab = OneCraftTab.HOME
+        currentTab = if (isVideoMode) {
+            when (idx) {
+                0 -> OneCraftTab.HOME
+                1 -> OneCraftTab.SHORTS
+                2 -> OneCraftTab.SEARCH
+                3 -> {
+                    showLegacyMediaDownloader = false
+                    OneCraftTab.DOWNLOADER
+                }
+                4 -> OneCraftTab.LIBRARY
+                else -> OneCraftTab.HOME
+            }
+        } else {
+            when (idx) {
+                0 -> OneCraftTab.HOME
+                1 -> OneCraftTab.EXPLORE
+                2 -> OneCraftTab.LIBRARY
+                3 -> OneCraftTab.SEARCH
+                else -> OneCraftTab.HOME
+            }
         }
     }
 
@@ -619,7 +678,7 @@ fun OneCraftApp(
                                             selectedIndex = selectedDockIndex,
                                             onSelect = onSelectDockIndex,
                                             searchSelected = currentTab == OneCraftTab.SEARCH,
-                                            onSearch = { currentTab = OneCraftTab.SEARCH },
+                                            onSearch = null,
                                         )
                                     }
                                 }
@@ -723,22 +782,84 @@ fun OneCraftApp(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.TopCenter
                                 ) {
-                                val tabBottomPad = if (hasActiveTrack) 168.dp else 104.dp
+                                val tabBottomPad = if (hasActiveTrack) 168.dp else 108.dp
                                 val tabContentPadding = PaddingValues(bottom = tabBottomPad)
                                 val songActions = remember(tracks, currentTrackId, isPlaying) {
                                     OpenTuneBackendBridge.songActions(viewModel, tracks)
                                 }
                                 when (tab) {
                                     OneCraftTab.HOME -> Box(contentModifier) {
-                                        VoxtronaHomeScreen(
+                                        if (isVideoMode) {
+                                            VideoHomeScreen(
+                                                tracks = tracks,
+                                                contentPadding = tabContentPadding,
+                                                onToggleMode = onToggleShellMode,
+                                                onPlayLocalVideo = { track, queue ->
+                                                    appScope.launch {
+                                                        com.tanmaydatta.onecraft.data.subscriptions.LocalWatchSignalsStore.recordOpen(
+                                                            channelId = track.artist,
+                                                            channelName = track.artist,
+                                                            topic = "video",
+                                                        )
+                                                    }
+                                                    viewModel.playTrack(track, queue)
+                                                },
+                                                onOpenVideoUrl = { url, _ -> viewModel.openDownloadSheet(url) },
+                                                onDownloadVideoUrl = { url, title ->
+                                                    viewModel.startDownload(
+                                                        url = url,
+                                                        customTitle = title.takeIf { it.isNotBlank() },
+                                                        preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.VIDEO_MP4_STANDARD,
+                                                    )
+                                                },
+                                                onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                                onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                                onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                                onShowMessage = viewModel::showStatus,
+                                                activeDownloadsCount = activeDownloadsCount,
+                                            )
+                                        } else {
+                                            VoxtronaHomeScreen(
+                                                tracks = tracks,
+                                                contentPadding = tabContentPadding,
+                                                onPlayTrack = viewModel::playTrack,
+                                                onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                                onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                                onOpenSettings = { viewModel.openSettings(true) },
+                                                onScanLocalMedia = { viewModel.rescanMediaStore() },
+                                                onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                                onToggleMode = onToggleShellMode,
+                                                onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                                activeDownloadsCount = activeDownloadsCount,
+                                            )
+                                        }
+                                    }
+
+                                    OneCraftTab.SHORTS -> Box(contentModifier) {
+                                        VideoShortsScreen(
+                                            tracks = tracks,
+                                            onPlayLocalVideo = { track, queue -> viewModel.playTrack(track, queue) },
+                                            onOpenVideoUrl = { url, _ -> viewModel.openDownloadSheet(url) },
+                                            onDownloadVideoUrl = { url, title ->
+                                                viewModel.startDownload(
+                                                    url = url,
+                                                    customTitle = title.takeIf { it.isNotBlank() },
+                                                    preset = com.tanmaydatta.onecraft.data.model.DownloadFormatPreset.VIDEO_MP4_STANDARD,
+                                                )
+                                            },
+                                            onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                        )
+                                    }
+
+                                    OneCraftTab.EXPLORE -> Box(contentModifier) {
+                                        MusicExploreScreen(
                                             tracks = tracks,
                                             contentPadding = tabContentPadding,
+                                            onToggleMode = onToggleShellMode,
                                             onPlayTrack = viewModel::playTrack,
-                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
-                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
-                                            onOpenSettings = { viewModel.openSettings(true) },
-                                            onScanLocalMedia = { viewModel.rescanMediaStore() },
                                             onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                            onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
                                             activeDownloadsCount = activeDownloadsCount,
                                         )
                                     }
@@ -802,38 +923,74 @@ fun OneCraftApp(
                                     }
 
                                     OneCraftTab.LIBRARY -> Box(contentModifier) {
-                                        VoxtronaLibraryScreen(
-                                            tracks = tracks,
-                                            playlists = playlists,
-                                            contentPadding = tabContentPadding,
-                                            onOpenReplay = { currentTab = OneCraftTab.REPLAY },
-                                            onOpenLiked = { showLikedLibraryScreen = true },
-                                            onOpenDownloads = { viewModel.openDownloadsManager(true) },
-                                            onOpenLocalDevice = { showLocalLibraryScreen = true },
-                                            onOpenArtists = { showArtistsLibraryScreen = true },
-                                            onOpenAlbums = { showAlbumsLibraryScreen = true },
-                                            onOpenRadio = { currentTab = OneCraftTab.RADIO },
-                                            onCreatePlaylist = { viewModel.openCreatePlaylistDialog() },
-                                            onOpenPlaylist = { plId -> activeLocalPlaylistId = plId },
-                                            onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
-                                            onOpenPdf = { currentTab = OneCraftTab.PDF },
-                                            onOpenSettings = { viewModel.openSettings(true) },
-                                            onOpenSleepTimer = { showSleepTimerDialog = true },
-                                            onOpenBackupRestore = { showBackupRestoreSheet = true },
-                                            onOpenMaintenance = {
-                                                viewModel.refreshCacheSizes()
-                                                showMaintenanceSheet = true
-                                            },
-                                            onOpenDrivingMode = { showDrivingMode = true },
-                                            onOpenRingtoneTrimmer = { showRingtoneTrimmer = true },
-                                            onOpenVoiceMemo = { showVoiceMemoSheet = true },
-                                            onOpenSmartPlaylist = { sp -> activeSmartPlaylist = sp },
-                                            onPlayTracks = viewModel::playTrack,
-                                            playlistCoverVersion = playlistCoverVersion,
-                                            onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
-                                            onOpenSearch = { currentTab = OneCraftTab.SEARCH },
-                                            activeDownloadsCount = activeDownloadsCount,
-                                        )
+                                        if (isVideoMode) {
+                                            VideoYouScreen(
+                                                tracks = tracks,
+                                                contentPadding = tabContentPadding,
+                                                onPlayLocalVideo = { track, queue -> viewModel.playTrack(track, queue) },
+                                                onOpenSubscriptions = { currentTab = OneCraftTab.SUBSCRIPTIONS },
+                                                onOpenDownloads = {
+                                                    showLegacyMediaDownloader = false
+                                                    currentTab = OneCraftTab.DOWNLOADER
+                                                },
+                                                onOpenLiked = { showLikedLibraryScreen = true },
+                                                onOpenPlaylists = { viewModel.openCreatePlaylistDialog() },
+                                                onOpenLocalDevice = { showLocalLibraryScreen = true },
+                                                onOpenTools = { currentTab = OneCraftTab.TOOLS },
+                                                onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                                onOpenRingtoneTrimmer = { showRingtoneTrimmer = true },
+                                                onOpenVoiceMemo = { showVoiceMemoSheet = true },
+                                                onOpenDrivingMode = { showDrivingMode = true },
+                                                onOpenBackupRestore = { showBackupRestoreSheet = true },
+                                                onOpenMaintenance = {
+                                                    viewModel.refreshCacheSizes()
+                                                    showMaintenanceSheet = true
+                                                },
+                                                onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                                onOpenSettings = { viewModel.openSettings(true) },
+                                                onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                                onSwitchToMusicMode = {
+                                                    LiquidGlassStore.setShellMode(AppShellMode.MUSIC)
+                                                    currentTab = OneCraftTab.HOME
+                                                },
+                                                onShowMessage = viewModel::showStatus,
+                                                activeDownloadsCount = activeDownloadsCount,
+                                            )
+                                        } else {
+                                            VoxtronaLibraryScreen(
+                                                tracks = tracks,
+                                                playlists = playlists,
+                                                contentPadding = tabContentPadding,
+                                                onOpenReplay = { currentTab = OneCraftTab.REPLAY },
+                                                onOpenLiked = { showLikedLibraryScreen = true },
+                                                onOpenDownloads = { viewModel.openDownloadsManager(true) },
+                                                onOpenLocalDevice = { showLocalLibraryScreen = true },
+                                                onOpenArtists = { showArtistsLibraryScreen = true },
+                                                onOpenAlbums = { showAlbumsLibraryScreen = true },
+                                                onOpenRadio = { currentTab = OneCraftTab.RADIO },
+                                                onCreatePlaylist = { viewModel.openCreatePlaylistDialog() },
+                                                onOpenPlaylist = { plId -> activeLocalPlaylistId = plId },
+                                                onOpenDownloader = { currentTab = OneCraftTab.DOWNLOADER },
+                                                onOpenPdf = { currentTab = OneCraftTab.PDF },
+                                                onOpenSettings = { viewModel.openSettings(true) },
+                                                onOpenSleepTimer = { showSleepTimerDialog = true },
+                                                onOpenBackupRestore = { showBackupRestoreSheet = true },
+                                                onOpenMaintenance = {
+                                                    viewModel.refreshCacheSizes()
+                                                    showMaintenanceSheet = true
+                                                },
+                                                onOpenDrivingMode = { showDrivingMode = true },
+                                                onOpenRingtoneTrimmer = { showRingtoneTrimmer = true },
+                                                onOpenVoiceMemo = { showVoiceMemoSheet = true },
+                                                onOpenSmartPlaylist = { sp -> activeSmartPlaylist = sp },
+                                                onPlayTracks = viewModel::playTrack,
+                                                playlistCoverVersion = playlistCoverVersion,
+                                                onOpenBrowser = { currentTab = OneCraftTab.BROWSER },
+                                                onOpenSearch = { currentTab = OneCraftTab.SEARCH },
+                                                onToggleMode = onToggleShellMode,
+                                                activeDownloadsCount = activeDownloadsCount,
+                                            )
+                                        }
                                     }
 
                                     OneCraftTab.PDF -> Box(modifier = Modifier.fillMaxSize()) {
@@ -855,6 +1012,8 @@ fun OneCraftApp(
                                         },
                                         onBackHome = { currentTab = OneCraftTab.HOME },
                                         onShowMessage = viewModel::showStatus,
+                                        initialUrl = pendingBrowserUrl,
+                                        onInitialUrlConsumed = { pendingBrowserUrl = null },
                                         modifier = contentModifier,
                                     )
 
@@ -913,6 +1072,10 @@ fun OneCraftApp(
                                             },
                                             onBrowse = { currentTab = OneCraftTab.PDF },
                                             onDownloadUrl = { url -> viewModel.openDownloadSheet(url) },
+                                            onOpenGoogleSearch = { url ->
+                                                pendingBrowserUrl = url
+                                                currentTab = OneCraftTab.BROWSER
+                                            },
                                         )
                                     }
                                 }

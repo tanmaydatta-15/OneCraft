@@ -3,7 +3,11 @@ package com.tanmaydatta.onecraft.ui.music
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +32,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
@@ -65,180 +71,102 @@ import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.colorControls
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.shadow.Shadow
 import com.tanmaydatta.onecraft.R
-import com.tanmaydatta.onecraft.data.settings.AppSettings
+import com.tanmaydatta.onecraft.ui.components.AppShellMode
+import com.tanmaydatta.onecraft.ui.components.LiquidGlass
+import com.tanmaydatta.onecraft.ui.components.LiquidGlassStore
 import com.tanmaydatta.onecraft.ui.components.LocalBackdrop
 import com.tanmaydatta.onecraft.ui.components.LocalHazeState
-import com.tanmaydatta.onecraft.ui.components.backdropBlurOn
+import com.tanmaydatta.onecraft.ui.components.liquidGlassSurface
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import java.util.Locale
 import kotlin.math.abs
 
-/**
- * Exact YouTube-style palette tokens for light & dark mode feed surfaces.
- */
+/** Exact MeeTube / MeeTune surface & chip tokens for light and AMOLED dark modes. */
 object YouTubeTokens {
-    val TitleLight = Color(0xFF0F0F0F)
-    val TitleDark = Color(0xFFF1F1F1)
-    val MetaLight = Color(0xFF606060)
-    val MetaDark = Color(0xFFAAAAAA)
-    val ChipInactiveLight = Color(0xFFF2F2F2)
-    val ChipInactiveDark = Color(0xFF272727)
-    val PlaceholderLight = Color(0xFFE5E5E5)
-    val PlaceholderDark = Color(0xFF272727)
+    val TitleLight = LiquidGlass.LightTextPrimary
+    val TitleDark = LiquidGlass.DarkTextPrimary
+    val MetaLight = LiquidGlass.LightTextSecondary
+    val MetaDark = LiquidGlass.DarkTextSecondary
+    val ChipInactiveLight = LiquidGlass.LightCardAlt
+    val ChipInactiveDark = Color(0xFF222226)
+    val PlaceholderLight = Color(0xFFE5E5E7)
+    val PlaceholderDark = Color(0xFF222226)
     val DurationBadgeBg = Color(0xBF000000) // rgba(0,0,0,0.75)
-
-    // Liquid Glass translucent fills & specular rims
-    val GlassFillLight = Color(0x94FFFFFF)      // rgba(255,255,255,0.58)
-    val GlassFillDark = Color(0x8518181C)       // rgba(24,24,28,0.52)
-    val GlassOuterHairlineLight = Color(0x14000000) // rgba(0,0,0,0.08)
 
     fun title(isDark: Boolean) = if (isDark) TitleDark else TitleLight
     fun meta(isDark: Boolean) = if (isDark) MetaDark else MetaLight
-    fun chipActiveBg(isDark: Boolean) = if (isDark) TitleDark else TitleLight
-    fun chipActiveText(isDark: Boolean) = if (isDark) TitleLight else Color.White
+    fun chipActiveBg(isDark: Boolean) = if (isDark) Color(0xFFF5F5F5) else Color(0xFF0F0F0F)
+    fun chipActiveText(isDark: Boolean) = if (isDark) Color(0xFF0F0F0F) else Color.White
     fun chipInactiveBg(isDark: Boolean) = if (isDark) ChipInactiveDark else ChipInactiveLight
     fun placeholderBg(isDark: Boolean) = if (isDark) PlaceholderDark else PlaceholderLight
 }
 
-/**
- * Creates a real Android 12+ RenderEffect blur matching the requested 24px CLAMP radius.
- */
 fun Modifier.android12BlurBackdrop(radiusPx: Float = 24f): Modifier = this.graphicsLayer {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && radiusPx > 0f) {
         renderEffect = RenderEffect
             .createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
             .asComposeRenderEffect()
     }
 }
 
-/**
- * Applies the requested iOS-style frosted Liquid Glass surface to the floating dock & Search orb:
- * - Android 12+ (API 31+): real blurred backdrop of scrolling content behind the glass
- *   (via `LocalBackdrop` `drawBackdrop` with `blur(24f)` / RenderEffect CLAMP)
- * - Older Android: `Haze` frosted blur fallback
- * - Light mode: `rgba(255,255,255,0.58)` fill, 1dp specular gradient (0.85 -> 0.20), outer hairline rgba(0,0,0,0.08)
- * - Dark mode: `rgba(24,24,28,0.52)` fill, 1dp inner rim highlight (0.28 -> 0.06)
- */
 @Composable
 fun Modifier.liquidGlassDockSurface(
     shape: Shape,
     isDark: Boolean,
     elevation: Dp = 14.dp,
 ): Modifier {
-    val ui by AppSettings.ui.collectAsState()
-    val backdrop = LocalBackdrop.current
-    val haze = LocalHazeState.current
-    val glassFill = if (isDark) YouTubeTokens.GlassFillDark else YouTubeTokens.GlassFillLight
-    val rimBrush = if (isDark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.28f),
-            1f to Color.White.copy(alpha = 0.06f),
-        )
-    } else {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.85f),
-            1f to Color.White.copy(alpha = 0.20f),
-        )
-    }
-    val outerHairline = if (!isDark) {
-        Modifier.border(0.75.dp, YouTubeTokens.GlassOuterHairlineLight, shape)
-    } else {
-        Modifier
-    }
-
-    val blurred: Modifier = when {
-        backdrop != null && backdropBlurOn() -> {
-            this
-                .shadow(elevation = elevation, shape = shape, clip = false)
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = { shape },
-                    effects = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            vibrancy()
-                            blur(24f.coerceAtLeast(12.dp.toPx()))
-                            val depth = (size.minDimension * 0.22f).coerceAtMost(22.dp.toPx())
-                            lens(depth, depth * 1.9f, depthEffect = true, chromaticAberration = false)
-                        } else {
-                            colorControls(saturation = 1.45f)
-                            blur(24f)
-                        }
-                    },
-                    shadow = { Shadow.Default },
-                    onDrawSurface = {
-                        drawRect(glassFill)
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.White.copy(alpha = if (isDark) 0.10f else 0.18f),
-                                0.5f to Color.Transparent,
-                            )
-                        )
-                    },
-                )
-        }
-        haze != null && !ui.reduceBlur -> {
-            this
-                .shadow(elevation = elevation, shape = shape, clip = false)
-                .clip(shape)
-                .hazeEffect(
-                    state = haze,
-                    style = HazeStyle(
-                        backgroundColor = if (isDark) Color(0xFF18181C) else Color.White,
-                        tint = HazeTint(glassFill),
-                        blurRadius = 20.dp,
-                        noiseFactor = 0f,
-                    ),
-                )
-        }
-        else -> {
-            this
-                .shadow(elevation = elevation, shape = shape, clip = false)
-                .clip(shape)
-                .background(if (isDark) Color(0xCC18181C) else Color(0xDDFFFFFF))
-        }
-    }
-
-    return blurred
-        .border(width = 1.dp, brush = rimBrush, shape = shape)
-        .then(outerHairline)
+    val glassPrefs by LiquidGlassStore.state.collectAsState()
+    return this.liquidGlassSurface(
+        shape = shape,
+        isDark = isDark,
+        prefs = glassPrefs,
+        forSheet = false,
+        elevation = elevation,
+    )
 }
 
 /**
- * YouTube-style 56dp transparent/frosted top bar:
- * Left: OneCraft logo mark + bold wordmark.
- * Right: Notification / Downloads bell icon (with optional active badge dot) + Search icon.
+ * MeeTube / MeeTune 56dp floating/frosted Top App Bar:
+ * - Left: Logo + Wordmark pill (28dp radius) — tapping switches cleanly between Video & Music modes
+ *   with a dismissible one-time dark tooltip ("Tap icon to switch").
+ * - Right: Cast / Browser icon (optional) + Notification Bell / Downloads icon in subtle glass circles.
  */
 @Composable
 fun YouTubeTopBar(
-    onSearch: () -> Unit,
+    onSearch: () -> Unit = {},
     onOpenDownloads: () -> Unit,
     activeDownloadsCount: Int = 0,
     scrolled: Boolean = false,
+    shellMode: AppShellMode? = null,
+    onToggleMode: (() -> Unit)? = null,
+    onOpenCastOrBrowser: (() -> Unit)? = null,
+    showSearchIcon: Boolean = false,
     trailingExtra: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val isDark = VoxPalette.IsDark
+    val glassPrefs by LiquidGlassStore.state.collectAsState()
+    val effectiveMode = shellMode ?: glassPrefs.shellMode
     val backdrop = LocalBackdrop.current
     val haze = LocalHazeState.current
-    val ui by AppSettings.ui.collectAsState()
-    val frostColor = if (isDark) Color(0xB80F0F0F) else Color(0xCCFFFFFF)
+    val frostColor = when {
+        isDark -> Color(0xC2000000)
+        else -> Color(0xD9FFFFFF)
+    }
+    val useBlur = glassPrefs.useFrostedBlur && scrolled
 
     val frostModifier = when {
         !scrolled -> Modifier.background(Color.Transparent)
-        backdrop != null && backdropBlurOn() -> Modifier.drawBackdrop(
+        useBlur && backdrop != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> Modifier.drawBackdrop(
             backdrop = backdrop,
             shape = { androidx.compose.ui.graphics.RectangleShape },
-            effects = { blur(24f) },
+            effects = { blur(glassPrefs.effectiveBlurRadiusPx.coerceAtLeast(12f)) },
             onDrawSurface = { drawRect(frostColor) },
         )
-        haze != null && !ui.reduceBlur -> Modifier.hazeEffect(
+        useBlur && haze != null -> Modifier.hazeEffect(
             state = haze,
             style = HazeStyle(
                 backgroundColor = VoxPalette.Bg,
@@ -250,97 +178,189 @@ fun YouTubeTopBar(
         else -> Modifier.background(frostColor)
     }
 
-    Box(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .then(frostModifier)
-            .statusBarsPadding()
-            .height(56.dp)
-            .padding(start = 12.dp, end = 4.dp),
+            .statusBarsPadding(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(start = 12.dp, end = 6.dp),
         ) {
-            // Left: clean OneCraft logo mark + bold wordmark
             Row(
+                modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.testTag("yt_topbar_brand"),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 30.dp, height = 22.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(VoxPalette.Accent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        tint = VoxPalette.OnAccent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-                Text(
-                    text = "OneCraft",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.6).sp,
-                    ),
-                    color = YouTubeTokens.title(isDark),
-                    maxLines = 1,
-                )
-            }
-
-            // Right: Downloads/Bell icon + Search icon (48dp touch targets)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                trailingExtra?.invoke()
-                IconButton(
-                    onClick = onOpenDownloads,
-                    modifier = Modifier.testTag("yt_topbar_downloads_bell"),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.NotificationsNone,
-                            contentDescription = "Downloads and notifications",
-                            tint = YouTubeTokens.title(isDark),
-                            modifier = Modifier.size(24.dp),
-                        )
-                        if (activeDownloadsCount > 0) {
+                // Left: Dual-mode logo + wordmark pill (28dp corner radius)
+                Box {
+                    Surface(
+                        onClick = {
+                            if (onToggleMode != null) {
+                                onToggleMode()
+                            } else {
+                                LiquidGlassStore.toggleShellMode()
+                            }
+                        },
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (isDark) Color(0xFF18181B).copy(alpha = if (scrolled) 0.9f else 0.78f)
+                        else Color(0xFFF2F2F4).copy(alpha = if (scrolled) 0.95f else 0.88f),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .border(
+                                width = 0.75.dp,
+                                color = if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f),
+                                shape = RoundedCornerShape(28.dp),
+                            )
+                            .testTag("yt_topbar_mode_switcher"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .size(8.dp)
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = 2.dp, y = (-2).dp)
+                                    .size(width = 28.dp, height = 22.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(VoxPalette.Accent),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (effectiveMode == AppShellMode.VIDEO) Icons.Rounded.PlayArrow else Icons.Rounded.MusicNote,
+                                    contentDescription = if (effectiveMode == AppShellMode.VIDEO) "Switch to Music Mode" else "Switch to Video Mode",
+                                    tint = VoxPalette.OnAccent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            AnimatedContent(
+                                targetState = effectiveMode,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "modeWordmark",
+                            ) { mode ->
+                                Text(
+                                    text = mode.wordmark,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.5).sp,
+                                    ),
+                                    color = YouTubeTokens.title(isDark),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Right: Cast/Browser + Notification Bell (subtle glass circles, 48dp touch targets)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    trailingExtra?.invoke()
+                    if (onOpenCastOrBrowser != null) {
+                        IconButton(
+                            onClick = onOpenCastOrBrowser,
+                            modifier = Modifier.testTag("yt_topbar_cast"),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(VoxPalette.Accent)
+                                    .background(if (isDark) Color(0xFF18181B).copy(alpha = 0.72f) else Color(0xFFF2F2F4).copy(alpha = 0.84f))
+                                    .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Cast,
+                                    contentDescription = "Open built-in browser",
+                                    tint = YouTubeTokens.title(isDark),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenDownloads,
+                        modifier = Modifier.testTag("yt_topbar_downloads_bell"),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(if (isDark) Color(0xFF18181B).copy(alpha = 0.72f) else Color(0xFFF2F2F4).copy(alpha = 0.84f))
+                                .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsNone,
+                                contentDescription = "Downloads and notifications",
+                                tint = YouTubeTokens.title(isDark),
+                                modifier = Modifier.size(22.dp),
+                            )
+                            if (activeDownloadsCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = (-6).dp, y = 6.dp)
+                                        .clip(CircleShape)
+                                        .background(VoxPalette.Accent),
+                                )
+                            }
+                        }
+                    }
+                    if (showSearchIcon) {
+                        IconButton(
+                            onClick = onSearch,
+                            modifier = Modifier.testTag("yt_topbar_search"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = YouTubeTokens.title(isDark),
+                                modifier = Modifier.size(24.dp),
                             )
                         }
                     }
                 }
-                IconButton(
-                    onClick = onSearch,
-                    modifier = Modifier.testTag("yt_topbar_search"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search",
-                        tint = YouTubeTokens.title(isDark),
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
+            }
+        }
+
+        // One-time dismissible dark tooltip under the logo switcher pill
+        AnimatedVisibility(visible = !glassPrefs.switchTooltipDismissed) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 16.dp, bottom = 4.dp)
+                    .shadow(8.dp, RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1A1A1E))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .clickable { LiquidGlassStore.dismissSwitchTooltip() }
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                    .testTag("yt_mode_switch_tooltip"),
+            ) {
+                Text(
+                    text = "Tap icon to switch between Video & Music",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color.White,
+                )
             }
         }
     }
 }
 
 /**
- * YouTube-style filter chip row:
- * 32dp visual height, 8dp rounded-rectangle chips, 8dp spacing, 12dp edge padding.
- * Uses 48dp minimum interactive touch target height cleanly.
+ * MeeTube / MeeTune Filter Chip Row:
+ * - 44dp row height (48dp touch target safe), 16dp side padding, 8dp gap
+ * - 36dp visual height, 18dp full pill radius, 14dp horizontal padding, 13.5sp Medium text
  */
 @Composable
 fun YouTubeChipRow(
@@ -352,9 +372,13 @@ fun YouTubeChipRow(
     modifier: Modifier = Modifier,
 ) {
     val isDark = VoxPalette.IsDark
+    val glassPrefs by LiquidGlassStore.state.collectAsState()
+    val cornerRadius = if (glassPrefs.ogMode) 8.dp else 18.dp
     LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -374,10 +398,10 @@ fun YouTubeChipRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(cornerRadius))
                         .background(bg)
-                        .padding(horizontal = 12.dp),
+                        .padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -395,9 +419,6 @@ fun YouTubeChipRow(
     }
 }
 
-/**
- * Circular channel avatar with deterministic colored initial fallback when URL is blank or fails.
- */
 @Composable
 fun ColoredInitialAvatar(
     avatarUrl: String?,
@@ -408,12 +429,12 @@ fun ColoredInitialAvatar(
     val avatarColors = remember {
         listOf(
             Color(0xFF0A84FF),
-            Color(0xFFFF375F),
-            Color(0xFF30D158),
-            Color(0xFFFF9F0A),
-            Color(0xFFBF5AF2),
-            Color(0xFF00B8D4),
-            Color(0xFFE53935),
+            Color(0xFFFF4D4D),
+            Color(0xFF10B981),
+            Color(0xFFFF8A3D),
+            Color(0xFF8B5CF6),
+            Color(0xFF00A8E8),
+            Color(0xFFFF5FA2),
             Color(0xFF5C6BC0),
         )
     }
@@ -446,19 +467,19 @@ fun ColoredInitialAvatar(
                 contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize().clip(CircleShape),
-                loading = { /* Keep colored initial visible immediately while loading */ },
-                error = { /* Keep colored initial on error */ },
+                loading = { },
+                error = { },
             )
         }
     }
 }
 
 /**
- * Full-width edge-to-edge YouTube-style video card:
- * - 16:9 thumbnail, 0dp side margin, 0dp corner radius
- * - Translucent dark duration badge rgba(0,0,0,0.75), 4dp radius, inset 8dp bottom-right
- * - Clean subtle #E5E5E5 / #272727 placeholder with muted play icon (never an infinite spinner)
- * - 12dp horizontal & top metadata padding, 36dp avatar, 2-line title, 1-line meta, 3-dot overflow menu
+ * MeeTube-style 16:9 video card:
+ * - 16dp horizontal margin & 16dp rounded corners (sharp 0dp flush only when OG Mode is on)
+ * - Bottom-right duration badge (rgba(0,0,0,0.75), 6dp radius, optional clock icon)
+ * - Optional red watched progress bar along bottom edge (`redWatchedLine`)
+ * - 10dp top padding, 36dp avatar, 2-line 15sp title, 1-line 12sp meta, 3-dot overflow button
  */
 @Composable
 fun YouTubeFeedVideoCard(
@@ -469,6 +490,7 @@ fun YouTubeFeedVideoCard(
     avatarUrl: String?,
     durationLabel: String?,
     isLive: Boolean = false,
+    watchedProgress: Float = 0f,
     onClick: () -> Unit,
     onDownload: (() -> Unit)? = null,
     onShowLess: (() -> Unit)? = null,
@@ -476,6 +498,9 @@ fun YouTubeFeedVideoCard(
     modifier: Modifier = Modifier,
 ) {
     val isDark = VoxPalette.IsDark
+    val glassPrefs by LiquidGlassStore.state.collectAsState()
+    val horizontalInset = if (glassPrefs.ogMode) 0.dp else 16.dp
+    val thumbCorner = if (glassPrefs.ogMode) 0.dp else 16.dp
     var menuExpanded by remember { mutableStateOf(false) }
 
     Column(
@@ -484,11 +509,12 @@ fun YouTubeFeedVideoCard(
             .clickable(onClick = onClick)
             .then(if (!testTag.isNullOrBlank()) Modifier.testTag(testTag) else Modifier),
     ) {
-        // Edge-to-edge 16:9 thumbnail (0dp margin, 0dp radius)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = horizontalInset)
                 .aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(thumbCorner))
                 .background(YouTubeTokens.placeholderBg(isDark)),
             contentAlignment = Alignment.Center,
         ) {
@@ -538,21 +564,31 @@ fun YouTubeFeedVideoCard(
                 )
             }
 
-            // Duration or LIVE badge (4dp radius, inset 8dp bottom-right)
+            // Duration or LIVE badge (6dp radius, inset 8dp bottom-right)
             val badgeText = when {
                 isLive -> "LIVE"
                 !durationLabel.isNullOrBlank() && durationLabel != "0:00" -> durationLabel
                 else -> null
             }
             if (badgeText != null) {
-                Box(
+                Row(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isLive) Color(0xFFE53935) else YouTubeTokens.DurationBadgeBg)
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isLive) Color(0xFFFF4D4D) else YouTubeTokens.DurationBadgeBg)
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    if (glassPrefs.iconsOnTimePills && !isLive) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(11.dp),
+                        )
+                    }
                     Text(
                         text = badgeText,
                         style = MaterialTheme.typography.labelSmall.copy(
@@ -564,13 +600,31 @@ fun YouTubeFeedVideoCard(
                     )
                 }
             }
+
+            // Optional red watched progress bar along bottom edge
+            if (glassPrefs.redWatchedLine && watchedProgress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.28f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(watchedProgress.coerceIn(0.05f, 1f))
+                            .height(3.dp)
+                            .background(Color(0xFFFF4D4D)),
+                    )
+                }
+            }
         }
 
-        // Metadata row (12dp horizontal, 12dp top)
+        // Metadata row (10dp top padding, 16dp horizontal matching rounded card)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 2.dp, top = 12.dp, bottom = 0.dp),
+                .padding(start = 16.dp, end = 4.dp, top = 10.dp),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -582,7 +636,7 @@ fun YouTubeFeedVideoCard(
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = title,

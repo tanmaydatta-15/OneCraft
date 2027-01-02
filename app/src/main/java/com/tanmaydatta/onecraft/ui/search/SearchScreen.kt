@@ -131,6 +131,8 @@ fun SearchScreen(
     onOpenList: (LibraryList) -> Unit = {},
     /** Launches OneCraft's downloader sheet when the user pastes or taps a media URL in Search. */
     onDownloadUrl: ((String) -> Unit)? = null,
+    /** Opens a Google search URL inside OneCraft's built-in MaglevBrowserScreen WebView. */
+    onOpenGoogleSearch: ((String) -> Unit)? = null,
     /**
      * Explore, when it has no tab of its own: it fills the page until the bar
      * is tapped or holds a search, and the bar's back arrow brings it back.
@@ -148,9 +150,8 @@ fun SearchScreen(
     val recent by AppSettings.recentSearches.collectAsState()
     val recentAddon by AppSettings.recentAddonSearches.collectAsState()
     val source by vm.source.collectAsState()
-    val library by vm.library.collectAsState()
-    val libraryLists by vm.libraryLists.collectAsState()
-    val addons by vm.addons.collectAsState()
+    val appleMusicResults by vm.appleMusicResults.collectAsState()
+    val glassPrefs by com.tanmaydatta.onecraft.ui.components.LiquidGlassStore.state.collectAsState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
@@ -196,10 +197,41 @@ fun SearchScreen(
         }
     }
 
+    var googleRecent by remember {
+        mutableStateOf(com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.load(context))
+    }
+
+    fun launchGoogleSearch(q: String) {
+        val trimmed = q.trim()
+        if (trimmed.isEmpty()) return
+        googleRecent = com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.add(context, trimmed)
+        val url = com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.buildGoogleSearchUrl(trimmed)
+        if (onOpenGoogleSearch != null) {
+            onOpenGoogleSearch(url)
+        } else {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+
     fun submit(q: String) {
         focus.clearFocus()
         if (pastedLink(q) != null && com.tanmaydatta.onecraft.ui.Links.open(q.trim())) return
-        if (source == SearchSource.YOUTUBE) vm.submit(q) else { vm.onQueryChange(q); vm.remember(q) }
+        when (source) {
+            SearchSource.YOUTUBE -> vm.submit(q)
+            SearchSource.APPLE_MUSIC -> {
+                vm.onQueryChange(q)
+                vm.retryAppleMusic()
+            }
+            SearchSource.GOOGLE -> {
+                vm.onQueryChange(q)
+                launchGoogleSearch(q)
+            }
+        }
     }
 
     // An add-on's track plays as the same song from YouTube Music, started on the add-on's stream.
@@ -245,7 +277,14 @@ fun SearchScreen(
             minLines = 1,
             maxLines = 1,
             shape = CircleShape,
-            placeholder = { Text(source.placeholder, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            placeholder = {
+                val hint = if (source == SearchSource.YOUTUBE && glassPrefs.shellMode == com.tanmaydatta.onecraft.ui.components.AppShellMode.MUSIC) {
+                    "Songs, albums, artists"
+                } else {
+                    source.placeholder
+                }
+                Text(hint, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
             leadingIcon = {
                 SearchLeadingIcon(explore != null && searching, onBack = leave,
                     onSearch = { field.requestFocus(); keyboard?.show() })
@@ -286,16 +325,15 @@ fun SearchScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit(query) }),
         )
-        // Where to look, while the bar is in use.
-        // They stay while focused themselves: moving down to them takes the focus off the bar.
-        androidx.compose.animation.AnimatedVisibility(
-            focused || sourcesFocused,
-            enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.expandVertically(spring(dampingRatio = 1f, stiffness = 600f)),
-            exit = androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.shrinkVertically(spring(dampingRatio = 1f, stiffness = 600f)),
-        ) {
-            SourceBar(source, vm::setSource, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-                .onFocusChanged { sourcesFocused = it.hasFocus })
-        }
+        // Always-visible 3-tab segmented bar: YouTube | Apple Music | Google
+        SourceBar(
+            selected = source,
+            onSelect = vm::setSource,
+            modifier = Modifier
+                .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
+                .onFocusChanged { sourcesFocused = it.hasFocus }
+                .testTag("search_source_bar"),
+        )
 
         if (query.isBlank() && clipboardUrl != null && onDownloadUrl != null) {
             val detected = clipboardUrl!!
@@ -326,11 +364,40 @@ fun SearchScreen(
         }
         when {
             !searching -> explore?.invoke()
-            source == SearchSource.LIBRARY -> LibraryResults(query, library, libraryLists, contentPadding, currentVideoId, isPlaying, { focus.clearFocus(); onPlay(it) }, onPlayNext, onAddToQueue, { focus.clearFocus(); onOpenList(it) })
-            source == SearchSource.ADDONS -> AddonResults(
-                query, addons, recentAddon, contentPadding,
-                onPick = { vm.onQueryChange(it) },
-                onPlay = playHit,
+            source == SearchSource.APPLE_MUSIC -> AppleMusicResults(
+                query = query,
+                state = appleMusicResults,
+                contentPadding = contentPadding,
+                onRetry = vm::retryAppleMusic,
+                onFindOnYouTube = { track ->
+                    vm.setSource(SearchSource.YOUTUBE)
+                    vm.submit("${track.trackName} ${track.artistName}")
+                },
+            )
+            source == SearchSource.GOOGLE -> GoogleSearchPanel(
+                query = query,
+                recent = googleRecent,
+                contentPadding = contentPadding,
+                onSubmit = { q ->
+                    vm.onQueryChange(q)
+                    launchGoogleSearch(q)
+                },
+                onOpenExternal = { q ->
+                    val url = com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.buildGoogleSearchUrl(q)
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onRemoveRecent = { q ->
+                    googleRecent = com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.remove(context, q)
+                },
+                onClearRecent = {
+                    com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.clear(context)
+                    googleRecent = emptyList()
+                },
             )
             submitted == null || submitted != query.trim() -> Typing(
                 query = query,
@@ -392,41 +459,55 @@ private fun PasteDownloadBanner(
     onFillBar: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
+    val accent = MaterialTheme.colorScheme.primary
+    val isDark = com.tanmaydatta.onecraft.ui.music.VoxPalette.IsDark
+    val glassBg = if (isDark) Color(0xFF18181B).copy(alpha = 0.86f) else Color(0xFFF6F6F8).copy(alpha = 0.92f)
     Surface(
         onClick = onDownload,
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
-        border = androidx.compose.foundation.BorderStroke(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-        modifier = modifier.fillMaxWidth(),
+        color = glassBg,
+        border = androidx.compose.foundation.BorderStroke(0.9.dp, accent.copy(alpha = 0.36f)),
+        shadowElevation = 4.dp,
+        modifier = modifier.fillMaxWidth().testTag("paste_download_banner"),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier
+                .background(accent.copy(alpha = if (isDark) 0.12f else 0.08f))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Download),
+                    contentDescription = "Download link",
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     title,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     url,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             if (onFillBar != null) {
                 TextButton(onClick = onFillBar) {
-                    Text("Paste", color = MaterialTheme.colorScheme.primary)
+                    Text("Paste", color = accent, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -948,3 +1029,277 @@ internal fun AddonRow(hit: AddonHit, onClick: () -> Unit) {
         }
     }
 }
+
+/**
+ * Apple Music tab powered by the public, no-key iTunes Search API with working 30-second preview playback.
+ */
+@Composable
+private fun AppleMusicResults(
+    query: String,
+    state: UiState<List<com.tanmaydatta.onecraft.data.search.AppleMusicTrack>>?,
+    contentPadding: PaddingValues,
+    onRetry: () -> Unit,
+    onFindOnYouTube: (com.tanmaydatta.onecraft.data.search.AppleMusicTrack) -> Unit,
+) {
+    var previewingId by remember { mutableStateOf<Long?>(null) }
+    var isBufferingId by remember { mutableStateOf<Long?>(null) }
+    var mediaPlayer by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
+
+    fun stopPreview() {
+        runCatching {
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        }
+        mediaPlayer = null
+        previewingId = null
+        isBufferingId = null
+    }
+
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        onDispose { stopPreview() }
+    }
+
+    fun togglePreview(track: com.tanmaydatta.onecraft.data.search.AppleMusicTrack) {
+        if (previewingId == track.trackId || isBufferingId == track.trackId) {
+            stopPreview()
+            return
+        }
+        if (track.previewUrl.isBlank()) return
+        stopPreview()
+        isBufferingId = track.trackId
+        runCatching {
+            val mp = android.media.MediaPlayer().apply {
+                setAudioAttributes(
+                    android.media.AudioAttributes.Builder()
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
+                setDataSource(track.previewUrl)
+                setOnPreparedListener {
+                    isBufferingId = null
+                    previewingId = track.trackId
+                    it.start()
+                }
+                setOnCompletionListener { stopPreview() }
+                setOnErrorListener { _, _, _ ->
+                    stopPreview()
+                    true
+                }
+                prepareAsync()
+            }
+            mediaPlayer = mp
+        }.onFailure {
+            stopPreview()
+        }
+    }
+
+    LazyColumn(
+        state = rememberSearchListState(),
+        contentPadding = contentPadding,
+        modifier = Modifier.fillMaxSize().testTag("apple_music_results"),
+    ) {
+        if (query.isBlank() || state == null) {
+            item {
+                SourceHint("Search songs, albums, and artists from Apple Music's public catalog with instant 30-second previews.")
+            }
+            return@LazyColumn
+        }
+        when (state) {
+            is UiState.Loading -> items(6, key = { "am_skel_$it" }) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    com.tanmaydatta.onecraft.ui.components.Placeholder(Modifier.size(56.dp), RoundedCornerShape(12.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.tanmaydatta.onecraft.ui.components.Placeholder(Modifier.fillMaxWidth(0.7f).height(14.dp), AppShapes.extraSmall)
+                        com.tanmaydatta.onecraft.ui.components.Placeholder(Modifier.fillMaxWidth(0.45f).height(12.dp), AppShapes.extraSmall)
+                    }
+                }
+            }
+            is UiState.Error -> item {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    ErrorState(state.message, onRetry)
+                }
+            }
+            is UiState.Success -> {
+                if (state.data.isEmpty()) {
+                    item { SourceHint("No Apple Music songs found for \"${query.trim()}\".") }
+                } else {
+                    items(state.data, key = { "am_${it.trackId}" }) { track ->
+                        val isPlayingThis = previewingId == track.trackId
+                        val isLoadingThis = isBufferingId == track.trackId
+                        val secs = (track.trackTimeMillis / 1000L).coerceAtLeast(0L)
+                        val durLabel = if (secs > 0L) "%d:%02d".format(secs / 60L, secs % 60L) else ""
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { togglePreview(track) }
+                                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+                                .testTag("apple_music_row_${track.trackId}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            com.tanmaydatta.onecraft.ui.components.Artwork(
+                                track.artworkUrl600.ifBlank { track.artworkUrl100 },
+                                Modifier.size(56.dp),
+                                RoundedCornerShape(12.dp),
+                            )
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(
+                                    track.trackName,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isPlayingThis) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val subtitle = listOfNotNull(
+                                    track.artistName.takeIf { it.isNotBlank() },
+                                    track.collectionName.takeIf { it.isNotBlank() },
+                                    durLabel.takeIf { it.isNotBlank() },
+                                ).joinToString(" · ")
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (track.previewUrl.isNotBlank()) {
+                                IconButton(
+                                    onClick = { togglePreview(track) },
+                                    modifier = Modifier.testTag("apple_preview_btn_${track.trackId}"),
+                                ) {
+                                    if (isLoadingThis) {
+                                        androidx.compose.material3.CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            com.tanmaydatta.onecraft.ui.theme.vectorRes(if (isPlayingThis) AppIcons.Pause else AppIcons.PlayArrow),
+                                            if (isPlayingThis) "Stop preview" else "Play 30s preview",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = {
+                                    stopPreview()
+                                    onFindOnYouTube(track)
+                                },
+                                modifier = Modifier.testTag("apple_to_yt_btn_${track.trackId}"),
+                            ) {
+                                Icon(
+                                    com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search),
+                                    "Play full on YouTube",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Google tab: submits directly to OneCraft's built-in hardened WebView (`MaglevBrowserScreen`),
+ * with local recent queries (`filesDir/google_search_history.json`) and external browser option.
+ */
+@Composable
+private fun GoogleSearchPanel(
+    query: String,
+    recent: List<String>,
+    contentPadding: PaddingValues,
+    onSubmit: (String) -> Unit,
+    onOpenExternal: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearRecent: () -> Unit,
+) {
+    LazyColumn(
+        state = rememberSearchListState(),
+        contentPadding = contentPadding,
+        modifier = Modifier.fillMaxSize().testTag("google_search_panel"),
+    ) {
+        if (query.isNotBlank()) {
+            item(key = "google_submit_card") {
+                Surface(
+                    onClick = { onSubmit(query) },
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = androidx.compose.foundation.BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("google_open_webview_card"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Search),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                "Search \"${query.trim()}\" on Google",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                "Opens inside OneCraft's built-in browser with stream detection",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { onOpenExternal(query) }) {
+                            Icon(
+                                com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.OpenInNew),
+                                contentDescription = "Open in external browser",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (recent.isEmpty()) {
+            if (query.isBlank()) {
+                item {
+                    SourceHint("Type a query above to search Google inside OneCraft's built-in browser.")
+                }
+            }
+        } else {
+            item(key = "google_recent_header") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Recent Google searches", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onClearRecent) { Text("Clear all") }
+                }
+            }
+            items(recent, key = { "gq:$it" }) { q ->
+                QueryRow(q, com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.History), onClick = { onSubmit(q) }) {
+                    IconButton(onClick = { onRemoveRecent(q) }) {
+                        Icon(com.tanmaydatta.onecraft.ui.theme.vectorRes(AppIcons.Close), "Remove")
+                    }
+                }
+            }
+        }
+    }
+}
+

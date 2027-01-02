@@ -102,6 +102,8 @@ fun MaglevBrowserScreen(
     onOpenDownloads: () -> Unit,
     onBackHome: () -> Unit,
     onShowMessage: (String) -> Unit,
+    initialUrl: String? = null,
+    onInitialUrlConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -128,6 +130,19 @@ fun MaglevBrowserScreen(
         tracker.clear()
         detectedStreams = emptyList()
         webViewRef?.loadUrl(target)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(initialUrl, webViewRef) {
+        val url = initialUrl?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        val wv = webViewRef
+        addressInput = url
+        currentUrl = url
+        if (wv != null) {
+            tracker.clear()
+            detectedStreams = emptyList()
+            wv.loadUrl(url)
+            onInitialUrlConsumed()
+        }
     }
 
     BackHandler {

@@ -24,11 +24,11 @@ import kotlinx.coroutines.async
 import com.tanmaydatta.onecraft.data.innertube.StreamResolver
 import kotlinx.coroutines.Dispatchers
 
-/** Where Search looks: YouTube Music, your own library, or your audio add-ons. */
+/** Where Search looks: YouTube (untouched), Apple Music (public iTunes API), or Google (built-in browser). */
 enum class SearchSource(val label: String, val placeholder: String) {
-    YOUTUBE("YouTube", "Songs, albums, artists"),
-    LIBRARY("Library", "Songs, artists and albums"),
-    ADDONS("Add-ons", "Search your add-ons"),
+    YOUTUBE("YouTube", "Search videos..."),
+    APPLE_MUSIC("Apple Music", "Search songs, albums, artists..."),
+    GOOGLE("Google", "Search Google..."),
 }
 
 /**
@@ -111,6 +111,10 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
     private val _addons = MutableStateFlow<UiState<List<AddonHit>>?>(null)
     val addons = _addons.asStateFlow()
 
+    /** Apple Music (iTunes Search API) song matches for the text so far; null when blank. */
+    private val _appleMusicResults = MutableStateFlow<UiState<List<com.tanmaydatta.onecraft.data.search.AppleMusicTrack>>?>(null)
+    val appleMusicResults = _appleMusicResults.asStateFlow()
+
     /** The Local Music folder, read once a search first needs it. */
     private var localSongs: List<com.tanmaydatta.onecraft.data.model.Song>? = null
 
@@ -152,23 +156,37 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
         _source.value = source
     }
 
-    /** Library and add-on searches run as the words come; there's nothing to submit. */
+    /** Apple Music searches run automatically as the user types (420ms debounce). */
     @OptIn(FlowPreview::class)
     private suspend fun watchOtherSources() {
-        kotlinx.coroutines.flow.combine(_query.map { it.trim() }.distinctUntilChanged().debounce(OTHER_DEBOUNCE_MS), _source) { q, src -> q to src }
+        kotlinx.coroutines.flow.combine(_query.map { it.trim() }.distinctUntilChanged().debounce(APPLE_MUSIC_DEBOUNCE_MS), _source) { q, src -> q to src }
             .distinctUntilChanged().collectLatest { (q, src) ->
-                when {
-                    src == SearchSource.LIBRARY -> {
-                        _libraryLists.value = if (q.isEmpty()) emptyList() else searchLists(q)
-                        _library.value = if (q.isEmpty()) null else searchLibrary(q)
-                    }
-                    src == SearchSource.ADDONS && q.isEmpty() -> _addons.value = null
-                    src == SearchSource.ADDONS -> {
-                        _addons.value = UiState.Loading
-                        _addons.value = searchAddons(q)
+                if (src == SearchSource.APPLE_MUSIC) {
+                    if (q.isEmpty()) {
+                        _appleMusicResults.value = null
+                    } else {
+                        _appleMusicResults.value = UiState.Loading
+                        val res = com.tanmaydatta.onecraft.data.search.AppleMusicSearchClient.searchSongs(q)
+                        _appleMusicResults.value = res.fold(
+                            onSuccess = { UiState.Success(it) },
+                            onFailure = { UiState.Error(it.message ?: "Apple Music search failed. Check your connection.") },
+                        )
                     }
                 }
             }
+    }
+
+    fun retryAppleMusic() {
+        val q = _query.value.trim()
+        if (q.isEmpty()) return
+        viewModelScope.launch {
+            _appleMusicResults.value = UiState.Loading
+            val res = com.tanmaydatta.onecraft.data.search.AppleMusicSearchClient.searchSongs(q)
+            _appleMusicResults.value = res.fold(
+                onSuccess = { UiState.Success(it) },
+                onFailure = { UiState.Error(it.message ?: "Apple Music search failed. Check your connection.") },
+            )
+        }
     }
 
     /**
@@ -308,8 +326,8 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
     fun remember(q: String) {
         val text = q.trim().takeIf { it.isNotEmpty() } ?: return
         when (_source.value) {
-            SearchSource.ADDONS -> AppSettings.addRecentAddonSearch(text)
-            SearchSource.LIBRARY -> Unit
+            SearchSource.GOOGLE -> com.tanmaydatta.onecraft.data.search.LocalGoogleSearchHistoryStore.add(getApplication(), text)
+            SearchSource.APPLE_MUSIC -> Unit
             SearchSource.YOUTUBE -> AppSettings.addRecentSearch(text)
         }
     }
@@ -440,6 +458,7 @@ class SearchViewModel(application: android.app.Application) : androidx.lifecycle
         const val LIVE_DEBOUNCE_MS = 380L
         const val LIVE_ROWS = 12
         const val OTHER_DEBOUNCE_MS = 300L
+        const val APPLE_MUSIC_DEBOUNCE_MS = 420L
         const val MAX_LIBRARY_ROWS = 100
         const val ADDON_SEARCH_MS = 10_000L
         const val BEST_TIER = "HI_RES_LOSSLESS"
